@@ -164,7 +164,7 @@ static GtkWidget *menu_toggle (WifiRelay *relay, GtkWidget **menu)
     *menu = gtk_menu_new ();g_object_ref_sink (*menu);
     wifi_relay_add_menu (relay, *menu);
     items = gtk_container_get_children (GTK_CONTAINER (*menu));
-    g_assert_cmpstr (gtk_menu_item_get_label (items->data), ==, "Wi-Fi Relay");
+    g_assert_cmpstr (gtk_menu_item_get_label (items->data), ==, "RelayForge");
     submenu = gtk_menu_item_get_submenu (items->data);
     children = gtk_container_get_children (GTK_CONTAINER (submenu));
     toggle = children->data;

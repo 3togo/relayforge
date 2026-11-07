@@ -230,7 +230,7 @@ class SettingsDetail(Gtk.Box):
 
 class HotspotSettingsWindow(WindowBase):
     def __init__(self, app):
-        super().__init__(application=app, title="Wi-Fi Relay Settings")
+        super().__init__(application=app, title="RelayForge Settings")
         self.set_default_size(720, -1)
         self.app = app
         self.dbus_proxy = None
@@ -749,7 +749,7 @@ class HotspotSettingsWindow(WindowBase):
             pass
 
         self._set_interface_choices({"wifi_interfaces": wifi, "all_interfaces": all_ifaces})
-        self.row_caps.set_subtitle("Hotspot service unavailable. Check that Wi-Fi Relay is installed and running.")
+        self.row_caps.set_subtitle("Hotspot service unavailable. Check that RelayForge is installed and running.")
         self._populate_fields(conf)
 
     def _refresh_status(self):
@@ -994,7 +994,7 @@ class HotspotAboutApp(HotspotApplication):
         win = self.props.active_window
         if not win:
             if not GNOME_DESKTOP:
-                win = Gtk.AboutDialog(application=self, program_name="Wi-Fi Relay", version="1.0.0",
+                win = Gtk.AboutDialog(application=self, program_name="RelayForge", version="1.0.0",
                     logo_icon_name=BUS_NAME, authors=["Erhan Zeyrek", "Wi-Fi Relay contributors"],
                     copyright="© 2026 Wi-Fi Relay contributors", license_type=Gtk.License.MIT_X11,
                     website="https://github.com/3togo/gnome-wifi-hotspot",
@@ -1006,7 +1006,7 @@ class HotspotAboutApp(HotspotApplication):
                 return
             win = Adw.AboutWindow(
                 application=self,
-                application_name="Wi-Fi Relay",
+                application_name="RelayForge",
                 application_icon=BUS_NAME,
                 version="1.0.0",
                 developer_name="Erhan Zeyrek and Wi-Fi Relay contributors",

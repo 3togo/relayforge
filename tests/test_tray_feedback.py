@@ -78,7 +78,7 @@ class TrayFeedbackTests(unittest.TestCase):
                 'Concurrent sharing is not permitted on the current upstream channel'}
         for _ in range(2):
             self.app._signal(None, None, 'StatusChanged', GLib.Variant('(s)', (json.dumps(data),)))
-            self.assertIn('Wi-Fi Relay: Could not start', self.labels())
+            self.assertIn('RelayForge: Could not start', self.labels())
             self.assertIn(data['error'], self.labels())
             self.assertTrue(any('2.4 GHz' in text and 'enable the hotspot again' in text for text in self.labels()))
         self.assertIn(data['error'], self.app.indicator.set_icon_full.call_args.args[1])
@@ -98,7 +98,7 @@ class TrayFeedbackTests(unittest.TestCase):
         data = {'active': True, 'state': 'active'}
         self.app._signal(None, None, 'StatusChanged', GLib.Variant('(s)', (json.dumps(data),)))
         self.assertNotIn('Authentication was denied', self.labels())
-        self.assertIn('Wi-Fi Relay: On', self.labels())
+        self.assertIn('RelayForge: On', self.labels())
 
     def test_start_reply_failure_stays_visible_after_status_refresh(self):
         self.app._error = Mock()
@@ -145,7 +145,7 @@ class TrayFeedbackTests(unittest.TestCase):
         self.app.busy = True
         self.app.status = {'active': False, 'state': 'connecting', 'error': 'Prior error'}
         self.app._render()
-        self.assertIn('Wi-Fi Relay: Connecting…', self.labels())
+        self.assertIn('RelayForge: Connecting…', self.labels())
 
 
 if __name__ == '__main__':

@@ -74,7 +74,7 @@ const HotspotToggle = GObject.registerClass(
 class HotspotToggle extends QuickSettings.QuickMenuToggle {
     _init(extension) {
         super._init({
-            title: _('Wi-Fi Relay'),
+            title: _('RelayForge'),
             subtitle: _('Off'),
             iconName: 'network-wireless-hotspot-symbolic',
             toggleMode: true,
@@ -87,7 +87,7 @@ class HotspotToggle extends QuickSettings.QuickMenuToggle {
         this._status = { active: false, ssid: '', client_count: 0 };
 
         // 1. Configure Header & Menu
-        this.menu.setHeader('network-wireless-hotspot-symbolic', _('Wi-Fi Relay'), this.subtitle);
+        this.menu.setHeader('network-wireless-hotspot-symbolic', _('RelayForge'), this.subtitle);
 
         // 2. Dynamic Details Section
         this._detailsSection = new PopupMenu.PopupMenuSection();
@@ -202,20 +202,20 @@ class HotspotToggle extends QuickSettings.QuickMenuToggle {
 
         if (transitioning) {
             this.subtitle = status.state === 'stopping' ? _('Stopping...') : _('Connecting...');
-            this.menu.setHeader('network-wireless-hotspot-symbolic', _('Wi-Fi Relay'), this.subtitle);
+            this.menu.setHeader('network-wireless-hotspot-symbolic', _('RelayForge'), this.subtitle);
         } else if (status.unavailable) {
             this.subtitle = _('Service unavailable');
-            this.menu.setHeader('network-wireless-hotspot-symbolic', _('Wi-Fi Relay'), this.subtitle);
+            this.menu.setHeader('network-wireless-hotspot-symbolic', _('RelayForge'), this.subtitle);
         } else if (status.error) {
             this.subtitle = active ? _('Needs attention') : _('Could not start');
-            this.menu.setHeader('network-wireless-hotspot-symbolic', _('Wi-Fi Relay'), this.subtitle);
+            this.menu.setHeader('network-wireless-hotspot-symbolic', _('RelayForge'), this.subtitle);
         } else if (active) {
             const count = status.client_count || this._clients.length;
             this.subtitle = count > 0 ? `${status.ssid} (${count} devices)` : (status.ssid || _('On'));
-            this.menu.setHeader('network-wireless-hotspot-symbolic', status.ssid || _('Wi-Fi Relay'), _('Active'));
+            this.menu.setHeader('network-wireless-hotspot-symbolic', status.ssid || _('RelayForge'), _('Active'));
         } else {
             this.subtitle = status.desired_active ? _('Waiting for Wi-Fi') : _('Off');
-            this.menu.setHeader('network-wireless-hotspot-symbolic', _('Wi-Fi Relay'), this.subtitle);
+            this.menu.setHeader('network-wireless-hotspot-symbolic', _('RelayForge'), this.subtitle);
         }
 
         this._renderMenuDetails();
@@ -302,7 +302,7 @@ class HotspotToggle extends QuickSettings.QuickMenuToggle {
                 if (error) {
                     this._rememberFailure(error.message);
                     console.error(`[Hotspot] Stop error: ${error.message}`);
-                    Main.notify(_('Wi-Fi Relay'), _('Stop error: ') + error.message);
+                    Main.notify(_('RelayForge'), _('Stop error: ') + error.message);
                 } else if (!result || result[0] !== true) {
                     this._rememberFailure(_('Hotspot could not be stopped.'));
                 }
@@ -318,7 +318,7 @@ class HotspotToggle extends QuickSettings.QuickMenuToggle {
                     if (error.message.includes('ServiceUnknown') || error.message.includes('not activatable')) {
                         userMsg = _('Background service (daemon) is not running.');
                     }
-                    Main.notify(_('Wi-Fi Relay'), _('Start error: ') + userMsg);
+                    Main.notify(_('RelayForge'), _('Start error: ') + userMsg);
                     this.checked = false;
                     this._rememberFailure(userMsg);
                     return;
@@ -330,7 +330,7 @@ class HotspotToggle extends QuickSettings.QuickMenuToggle {
                     if (!res.success && res.action_required === 'band_switch') {
                         this._handleUserActionRequired(res);
                     } else if (!res.success) {
-                        Main.notify(_('Wi-Fi Relay'), _('Start error: ') + (res.error || _('Failed to start Hotspot.')));
+                        Main.notify(_('RelayForge'), _('Start error: ') + (res.error || _('Failed to start Hotspot.')));
                         this.checked = false;
                         this._rememberFailure(res.error || _('Failed to start Hotspot.'));
                         return;
@@ -343,7 +343,7 @@ class HotspotToggle extends QuickSettings.QuickMenuToggle {
     _handleUserActionRequired(action) {
         if (action.type === 'error') {
             this._rememberFailure(action.message || _('Hotspot stopped unexpectedly.'));
-            Main.notify(_('Wi-Fi Relay'), action.message || _('Hotspot stopped unexpectedly.'));
+            Main.notify(_('RelayForge'), action.message || _('Hotspot stopped unexpectedly.'));
             this._queryStatus();
             return;
         }
@@ -352,7 +352,7 @@ class HotspotToggle extends QuickSettings.QuickMenuToggle {
 
             // Show system notification with quick action button
             const source = new MessageTray.Source({
-                title: _('Wi-Fi Relay'),
+                title: _('RelayForge'),
                 iconName: 'network-wireless-hotspot-symbolic',
             });
             Main.messageTray.add(source);
@@ -371,18 +371,18 @@ class HotspotToggle extends QuickSettings.QuickMenuToggle {
                     if (!this._proxy) return;
                     this._finishOperation();
                     if (err) {
-                        Main.notify(_('Wi-Fi Relay'), _('Band switch error: ') + err.message);
+                        Main.notify(_('RelayForge'), _('Band switch error: ') + err.message);
                         return;
                     }
                     try {
                         const response = JSON.parse(res[0]);
                         if (!response.success) {
-                            Main.notify(_('Wi-Fi Relay'), _('Band switch error: ') + response.error);
+                            Main.notify(_('RelayForge'), _('Band switch error: ') + response.error);
                             this._queryStatus();
                             return;
                         }
                     } catch (e) {
-                        Main.notify(_('Wi-Fi Relay'), _('Invalid band switch response.'));
+                        Main.notify(_('RelayForge'), _('Invalid band switch response.'));
                         return;
                     }
                     // Start after the verified reconnection
@@ -410,7 +410,7 @@ class HotspotToggle extends QuickSettings.QuickMenuToggle {
         try {
             Gio.Subprocess.new(['wifi-hotspot-settings', ...arguments_], Gio.SubprocessFlags.NONE);
         } catch (error) {
-            Main.notify(_('Wi-Fi Relay'), errorMessage + error.message);
+            Main.notify(_('RelayForge'), errorMessage + error.message);
         }
     }
 
@@ -438,7 +438,7 @@ class HotspotToggle extends QuickSettings.QuickMenuToggle {
 const HotspotTray = GObject.registerClass(
 class HotspotTray extends PanelMenu.Button {
     _init(extension) {
-        super._init(0.0, _('Wi-Fi Relay'));
+        super._init(0.0, _('RelayForge'));
         this._icon = new St.Icon({
             icon_name: 'network-wireless-hotspot-symbolic',
             style_class: 'system-status-icon hotspot-tray-off',
@@ -446,7 +446,7 @@ class HotspotTray extends PanelMenu.Button {
         this.add_child(this._icon);
         this._statusItem = new PopupMenu.PopupMenuItem('', {reactive: false});
         this.menu.addMenuItem(this._statusItem);
-        this._switch = new PopupMenu.PopupSwitchMenuItem(_('Wi-Fi Relay'), false);
+        this._switch = new PopupMenu.PopupSwitchMenuItem(_('RelayForge'), false);
         this._syncingSwitch = false;
         this._switch.connect('toggled', () => {
             if (!this._syncingSwitch)
@@ -470,7 +470,7 @@ class HotspotTray extends PanelMenu.Button {
             ? (stopping ? _('Stopping...') : _('Connecting...'))
             : status.unavailable ? _('Service unavailable') : status.error ? (status.active ? _('Needs attention') : _('Could not start')) : status.active ? _('On') : status.desired_active ? _('Waiting for Wi-Fi') : _('Off');
         this._icon.style_class = `system-status-icon hotspot-tray-${state}`;
-        this.accessible_name = `${_('Wi-Fi Relay')}: ${label}`;
+        this.accessible_name = `${_('RelayForge')}: ${label}`;
         this._statusItem.label.text = this.accessible_name;
         // GNOME emits 'toggled' for programmatic state changes too.
         // Status synchronization must never start or stop the hotspot.

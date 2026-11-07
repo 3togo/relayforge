@@ -70,7 +70,7 @@ class HotspotTray(Gtk.Application):
         self.indicator = AppIndicator.Indicator.new_with_path(
             'wifi-hotspot', 'wifi-hotspot-off',
             AppIndicator.IndicatorCategory.HARDWARE, str(icon_dir))
-        self.indicator.set_title('Wi-Fi Relay')
+        self.indicator.set_title('RelayForge')
         self._render()
         self._update_visibility()
         Gio.DBusProxy.new_for_bus(
@@ -159,7 +159,7 @@ class HotspotTray(Gtk.Application):
         try:
             os.execv(sys.executable, [sys.executable, *arguments])
         except OSError as error:
-            print(f'Wi-Fi Relay tray could not reload after upgrade: {error}', file=sys.stderr)
+            print(f'RelayForge tray could not reload after upgrade: {error}', file=sys.stderr)
             self.quit()
         return GLib.SOURCE_REMOVE
 
@@ -217,7 +217,7 @@ class HotspotTray(Gtk.Application):
                 label = 'Service unavailable'
             elif reason:
                 label = 'Needs attention' if active else 'Could not start'
-        description = 'Wi-Fi Relay: ' + label
+        description = 'RelayForge: ' + label
         if reason:
             description += ': ' + reason
         icon = ('wifi-hotspot-' + state, description)
@@ -226,7 +226,7 @@ class HotspotTray(Gtk.Application):
             self._rendered_icon = icon
         if not hasattr(self, 'menu'):
             self._create_menu()
-        self.status_item.set_label('Wi-Fi Relay: ' + label)
+        self.status_item.set_label('RelayForge: ' + label)
         # A service update is not a user request. Keep the handler blocked while
         # synchronizing the checkbox, including when the exported menu is open.
         self.switch.handler_block(self.switch_handler)
@@ -381,7 +381,7 @@ class HotspotTray(Gtk.Application):
 
     def _error(self, message):
         dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.ERROR,
-                                   buttons=Gtk.ButtonsType.CLOSE, text='Wi-Fi Relay')
+                                   buttons=Gtk.ButtonsType.CLOSE, text='RelayForge')
         if CHANNEL_ERROR in message:
             message += '\n\n' + CHANNEL_ADVICE
         dialog.format_secondary_text(message)
@@ -397,6 +397,6 @@ if __name__ == '__main__':
         try:
             replace_tray_instance(BUS_NAME + '.Tray', Path(__file__).resolve())
         except (OSError, GLib.Error) as error:
-            print(f'Wi-Fi Relay tray could not take over: {error}', file=sys.stderr)
+            print(f'RelayForge tray could not take over: {error}', file=sys.stderr)
             sys.exit(1)
     sys.exit(HotspotTray(session_start=session_start).run(sys.argv))

@@ -23,7 +23,7 @@
 +                        NULL, NULL, NULL, &error)) {
 +        AdwAlertDialog *dialog;
 +
-+        dialog = ADW_ALERT_DIALOG (adw_alert_dialog_new (_("Could Not Open Wi-Fi Relay"),
++        dialog = ADW_ALERT_DIALOG (adw_alert_dialog_new (_("Could Not Open RelayForge"),
 +                                                       error->message));
 +        adw_alert_dialog_add_response (dialog, "close", _("Close"));
 +        adw_alert_dialog_set_close_response (dialog, "close");
@@ -54,7 +54,7 @@
 +
 +    relay_program = g_find_program_in_path ("wifi-hotspot-settings");
 +    if (relay_program) {
-+        GtkWidget *button = gtk_button_new_with_label (_("Wi-Fi Relay"));
++        GtkWidget *button = gtk_button_new_with_label (_("RelayForge"));
 +
 +        gtk_widget_set_tooltip_text (button, _("Configure concurrent Wi-Fi sharing"));
 +        g_signal_connect_object (button, "clicked", G_CALLBACK (open_wifi_relay_cb),

@@ -209,7 +209,7 @@ show_error (const gchar *message)
 {
     GtkWidget *dialog = gtk_message_dialog_new (NULL, 0, GTK_MESSAGE_ERROR,
                                                GTK_BUTTONS_CLOSE, "%s", message);
-    gtk_window_set_title (GTK_WINDOW (dialog), "Wi-Fi Relay");
+    gtk_window_set_title (GTK_WINDOW (dialog), "RelayForge");
     g_signal_connect_swapped (dialog, "response", G_CALLBACK (gtk_widget_destroy), dialog);
     gtk_widget_show (dialog);
 }
@@ -230,7 +230,7 @@ operation_failure (GVariant *reply, gboolean starting)
             return NULL;
         }
         message = json_string_value (json_object_get (root, "error"));
-        failure = g_strdup (message ? message : "Hotspot could not start. Check Wi-Fi Relay Settings.");
+        failure = g_strdup (message ? message : "Hotspot could not start. Check RelayForge Settings.");
         json_decref (root);
         return failure;
     } else {
@@ -416,7 +416,7 @@ wifi_relay_add_menu (WifiRelay *relay, GtkWidget *menu)
     gchar *label;
     if (!relay)
         return;
-    parent = gtk_menu_item_new_with_label ("Wi-Fi Relay");
+    parent = gtk_menu_item_new_with_label ("RelayForge");
     submenu = gtk_menu_new ();
     gtk_menu_item_set_submenu (GTK_MENU_ITEM (parent), submenu);
     item = gtk_check_menu_item_new_with_label ("Hotspot");
@@ -440,14 +440,14 @@ wifi_relay_add_menu (WifiRelay *relay, GtkWidget *menu)
     gtk_menu_shell_append (GTK_MENU_SHELL (submenu), gtk_separator_menu_item_new ());
     {
         gchar *path = tray_preference_path ();
-        item = gtk_check_menu_item_new_with_label ("Show Wi-Fi Relay icon");
+        item = gtk_check_menu_item_new_with_label ("Show RelayForge icon");
         gtk_check_menu_item_set_active (GTK_CHECK_MENU_ITEM (item), read_tray_visible (path));
         g_free (path);
         gtk_widget_set_sensitive (item, g_file_test ("/usr/lib/relayforge/settings/tray.py", G_FILE_TEST_IS_REGULAR));
         g_signal_connect (item, "toggled", G_CALLBACK (toggle_tray), relay);
         gtk_menu_shell_append (GTK_MENU_SHELL (submenu), item);
     }
-    item = gtk_menu_item_new_with_label ("Open Wi-Fi Relay Settings…");
+    item = gtk_menu_item_new_with_label ("Open RelayForge Settings…");
     g_signal_connect (item, "activate", G_CALLBACK (open_settings), NULL);
     gtk_menu_shell_append (GTK_MENU_SHELL (submenu), item);
     gtk_menu_shell_append (GTK_MENU_SHELL (menu), parent);

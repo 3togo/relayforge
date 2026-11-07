@@ -138,6 +138,7 @@ class DebPackagingTests(unittest.TestCase):
                     entry = configparser.ConfigParser(interpolation=None)
                     entry.read(tray / name)
                     desktop = entry['Desktop Entry']
+                    self.assertTrue(desktop['Name'].startswith('RelayForge'))
                     self.assertEqual(desktop['Exec'], 'wifi-hotspot-tray ' + option)
                     self.assertEqual(desktop['TryExec'], 'wifi-hotspot-tray')
                     self.assertNotIn('NotShowIn', desktop)
@@ -165,10 +166,14 @@ class DebPackagingTests(unittest.TestCase):
                         self.assertEqual(installed['uuid'], metadata['uuid'])
                         self.assertEqual(installed['shell-version'], metadata['shell-version'])
                         self.assertEqual(installed['url'], 'https://github.com/3togo/relayforge')
+                        self.assertEqual(installed['name'], 'RelayForge')
                         self.assertNotIn('auto-switch', installed['description'])
                         continue
                     expected = ROOT / 'desktop/extension.js' if source.name == 'extension.js' else source
-                    self.assertEqual((extension / source.name).read_bytes(), expected.read_bytes())
+                    expected_bytes = expected.read_bytes()
+                    if source.name == 'prefs.js':
+                        expected_bytes = expected_bytes.replace(b'Wi-Fi Relay', b'RelayForge')
+                    self.assertEqual((extension / source.name).read_bytes(), expected_bytes)
                 version = subprocess.check_output(
                     ['dpkg-deb', '--field', str(package), 'Version'], text=True).strip()
                 project = json.loads((payload / 'usr/lib/relayforge/settings/project.json').read_text())

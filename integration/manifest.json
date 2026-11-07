@@ -5,9 +5,10 @@
     "integration/nm-applet/wifi-relay.c": {
       "source": "integration/nm-applet/wifi-relay.c",
       "source_sha256": "8088d5e49216d154565cee503bd5831b4f58f43c245939b0ad0346f168cffe22",
-      "sha256": "7e518391b879f4eb6b9e099f7f6243901c0a43cfb84a2a7460a9135daa0c4875",
+      "sha256": "d0a75043fffeb51286322139f57c3c872429401dc7592def2c0b5fc3a3924c8b",
       "adaptations": [
-        "Use RelayForge installed tray path"
+        "Use RelayForge installed tray path",
+        "Use the RelayForge display name"
       ]
     },
     "integration/nm-applet/wifi-relay.h": {
@@ -19,8 +20,10 @@
     "integration/nm-applet/test-menu.c": {
       "source": "integration/nm-applet/test-menu.c",
       "source_sha256": "18cf44637e75f542bd0c412d9d9b26291dadcbf13cb4791aaa3b2700e0e7d3e4",
-      "sha256": "18cf44637e75f542bd0c412d9d9b26291dadcbf13cb4791aaa3b2700e0e7d3e4",
-      "adaptations": []
+      "sha256": "0528fbd15b12ec81fee317ba654751a985c8b56155b1ca4b22244287950bea34",
+      "adaptations": [
+        "Use the RelayForge display name"
+      ]
     },
     "integration/nm-applet/test.sh": {
       "source": "integration/nm-applet/test.sh",
@@ -49,8 +52,10 @@
     "integration/gnome-settings/relay-entrypoint.patch": {
       "source": "integration/gnome-settings/relay-entrypoint.patch",
       "source_sha256": "e1f9bdd92c732342094d43793564cb56e2f7a1abf0137ba3bb08add62b1b7e75",
-      "sha256": "e1f9bdd92c732342094d43793564cb56e2f7a1abf0137ba3bb08add62b1b7e75",
-      "adaptations": []
+      "sha256": "a025e65c9acaadfee1eb81c2301388121ab73c4666eca9f9f604e7b449425507",
+      "adaptations": [
+        "Use the RelayForge display name"
+      ]
     },
     "integration/nm-core/native-relay.patch": {
       "source": "integration/nm-core/native-relay.patch",

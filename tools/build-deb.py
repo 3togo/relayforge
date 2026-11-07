@@ -39,6 +39,11 @@ def copy(root, name, source):
     path.chmod(0o644)
 
 
+def brand_display_names(path):
+    """Adapt display-only assets while preserving the pinned vendor sources."""
+    path.write_text(path.read_text().replace('Wi-Fi Relay', 'RelayForge'))
+
+
 def elf_arch(binary):
     with binary.open('rb') as handle:
         header = handle.read(20)
@@ -71,17 +76,20 @@ def build_gnome(work, version, target, login_controls=False):
         if source.is_file() and source.suffix in ('.js', '.json', '.css'):
             copy(payload, f'usr/share/gnome-shell/extensions/{uuid}/{source.name}', source)
     metadata = json.loads((ROOT / 'vendor/wifi-relay/extension/metadata.json').read_text())
-    metadata.update(description='Hotspot status, failure explanations and Quick Settings controls for RelayForge.',
+    metadata.update(name='RelayForge',
+                    description='Hotspot status, failure explanations and Quick Settings controls for RelayForge.',
                     url='https://github.com/3togo/relayforge')
     put(payload, f'usr/share/gnome-shell/extensions/{uuid}/metadata.json',
         json.dumps(metadata, indent=2) + '\n')
     copy(payload, f'usr/share/gnome-shell/extensions/{uuid}/extension.js', ROOT / 'desktop/extension.js')
+    brand_display_names(payload / f'usr/share/gnome-shell/extensions/{uuid}/prefs.js')
     put(payload, 'usr/bin/wifi-hotspot-enable-extension',
         '#!/bin/sh\nexec /usr/bin/python3 /usr/lib/relayforge/settings/enable-extension.py "$@"\n', 0o755)
     copy(payload, 'usr/share/man/man1/wifi-hotspot-enable-extension.1', ROOT / 'packaging/man/wifi-hotspot-enable-extension.1')
     if login_controls:
         copy(payload, 'etc/xdg/autostart/relayforge-gnome.desktop',
              ROOT / 'vendor/wifi-relay/data/wifi-relay-gnome.desktop')
+        brand_display_names(payload / 'etc/xdg/autostart/relayforge-gnome.desktop')
         put(payload, 'DEBIAN/conffiles', '/etc/xdg/autostart/relayforge-gnome.desktop\n')
     copy(payload, 'usr/share/doc/relayforge-gnome/copyright', ROOT / 'LICENSE')
     put(payload, 'DEBIAN/control',
@@ -233,6 +241,7 @@ def build(args):
                     and source.suffix != '.pyc' and source.name != 'tray.py'):
                 copy(payload, 'usr/lib/relayforge/settings/' + str(source.relative_to(ROOT / 'vendor/wifi-relay/settings')), source)
         # Keep the imported snapshot intact; maintained controls live outside it.
+        brand_display_names(payload / 'usr/lib/relayforge/settings/launcher.py')
         copy(payload, 'usr/lib/relayforge/settings/vendor_main.py', ROOT / 'vendor/wifi-relay/settings/main.py')
         copy(payload, 'usr/lib/relayforge/settings/main.py', ROOT / 'desktop/main.py')
         put(payload, 'usr/lib/relayforge/settings/project.json',
@@ -246,7 +255,7 @@ def build(args):
         copy(payload, 'usr/share/applications/io.github.erhanzeyrek.WifiHotspot.desktop',
              ROOT / 'vendor/wifi-relay/data/io.github.erhanzeyrek.WifiHotspot.desktop')
         entry = payload / 'usr/share/applications/io.github.erhanzeyrek.WifiHotspot.desktop'
-        entry.write_text(entry.read_text().replace('Name=Wi-Fi Relay\n', 'Name=RelayForge\n'))
+        brand_display_names(entry)
         copy(payload, 'usr/share/metainfo/io.github.erhanzeyrek.WifiHotspot.metainfo.xml',
              ROOT / 'packaging/relayforge.metainfo.xml')
         for name, section in (('wifi-hotspot-settings', '1'), ('relayforge-service', '8')):
@@ -275,7 +284,7 @@ def build(args):
             'Conflicts: gnome-wifi-hotspot, gnome-wifi-hotspot-bundle\n'
             'Homepage: https://github.com/3togo/relayforge\n'
             'Description: Native Linux Wi-Fi sharing with GTK settings\n'
-            f' Rust service using the {args.backend} backend and Wi-Fi Relay desktop controls.\n'
+            f' Rust service using the {args.backend} backend and RelayForge desktop controls.\n'
             ' Configuration and service startup are explicit administrator steps.\n')
         # Normalize directory modes even with a private caller umask.
         for path in payload.rglob('*'):

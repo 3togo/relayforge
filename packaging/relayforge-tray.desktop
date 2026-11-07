@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Wi-Fi Relay Tray
-Comment=Show Wi-Fi Relay desktop controls
+Name=RelayForge Tray
+Comment=Show RelayForge desktop controls
 Exec=wifi-hotspot-tray --show-icon
 TryExec=wifi-hotspot-tray
 Icon=io.github.erhanzeyrek.WifiHotspot
