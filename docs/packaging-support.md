@@ -15,6 +15,18 @@ the settings editor remain in the base package. Neither companion enables
 sharing or installs service restart hooks. Saved user preferences are not owned
 by any package.
 
+The GTK3 tray retains the Ayatana DBusMenu backend for panel compatibility.
+The newer [GLib-only library](https://github.com/AyatanaIndicators/libayatana-appindicator-glib)
+exports Gio menus and actions instead. On Ubuntu 26.10 with XFCE panel 4.20.8,
+a live prototype registered successfully, but the Status Tray host requested
+`com.canonical.dbusmenu` and could not display its menu. A future backend migration
+must qualify the panel host as well as the indicator library.
+
+RelayForge initializes the existing indicator through its public GObject
+properties, which are the same properties set by the legacy factory. This avoids
+the factory's startup warning without filtering GLib diagnostics. The dependency
+remains deprecated; this compatibility change is not a library migration.
+
 The former combined package is covered by an isolated upgrade fixture. Tray
 `Breaks`/`Replaces` metadata transfers former base-package files during upgrade;
 the fixture checks custom autostart preservation across the transfer and later

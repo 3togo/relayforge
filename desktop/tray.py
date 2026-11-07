@@ -67,9 +67,11 @@ class HotspotTray(Gtk.Application):
             return
         self.hold()
         icon_dir = Path(__file__).resolve().parent / 'icons'
-        self.indicator = AppIndicator.Indicator.new_with_path(
-            'wifi-hotspot', 'wifi-hotspot-off',
-            AppIndicator.IndicatorCategory.HARDWARE, str(icon_dir))
+        # Keep DBusMenu support for current panel hosts. The legacy factory
+        # only wraps these GObject properties and emits a deprecation warning.
+        self.indicator = AppIndicator.Indicator(
+            id='wifi-hotspot', icon_name='wifi-hotspot-off',
+            category='Hardware', icon_theme_path=str(icon_dir))
         self.indicator.set_title('RelayForge')
         self._render()
         self._update_visibility()
