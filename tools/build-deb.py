@@ -111,18 +111,17 @@ def build_tray(work, version, target):
     """Keep tray-only dependencies and login files in removable controls."""
     payload = work / 'tray/relayforge-tray'
     copy(payload, 'usr/lib/relayforge/settings/tray.py', ROOT / 'desktop/tray.py')
-    copy(payload, 'usr/bin/wifi-hotspot-tray', ROOT / 'packaging/wifi-hotspot-tray')
-    (payload / 'usr/bin/wifi-hotspot-tray').chmod(0o755)
+    copy(payload, 'usr/bin/relayforge-tray', ROOT / 'packaging/relayforge-tray')
+    (payload / 'usr/bin/relayforge-tray').chmod(0o755)
+    # Existing user shortcuts and customized autostart entries remain valid.
+    (payload / 'usr/bin/wifi-hotspot-tray').symlink_to('relayforge-tray')
     copy(payload, 'usr/share/applications/relayforge-tray.desktop',
          ROOT / 'packaging/relayforge-tray.desktop')
     copy(payload, 'etc/xdg/autostart/relayforge-tray.desktop',
          ROOT / 'packaging/relayforge-tray-autostart.desktop')
-    autostart = payload / 'etc/xdg/autostart/relayforge-tray.desktop'
-    autostart.write_text(autostart.read_text().replace(
-        'Exec=wifi-hotspot-enable-extension', 'Exec=wifi-hotspot-tray --session-start').replace(
-        'TryExec=wifi-hotspot-tray --session-start', 'TryExec=wifi-hotspot-tray'))
     put(payload, 'DEBIAN/conffiles', '/etc/xdg/autostart/relayforge-tray.desktop\n')
-    copy(payload, 'usr/share/man/man1/wifi-hotspot-tray.1', ROOT / 'packaging/man/wifi-hotspot-tray.1')
+    copy(payload, 'usr/share/man/man1/relayforge-tray.1', ROOT / 'packaging/man/relayforge-tray.1')
+    (payload / 'usr/share/man/man1/wifi-hotspot-tray.1').symlink_to('relayforge-tray.1')
     copy(payload, 'usr/share/doc/relayforge-tray/copyright', ROOT / 'LICENSE')
     put(payload, 'DEBIAN/control',
         f'Package: relayforge-tray\nVersion: {version}\nSection: net\nPriority: optional\n'
@@ -242,6 +241,9 @@ def build(args):
                 copy(payload, 'usr/lib/relayforge/settings/' + str(source.relative_to(ROOT / 'vendor/wifi-relay/settings')), source)
         # Keep the imported snapshot intact; maintained controls live outside it.
         brand_display_names(payload / 'usr/lib/relayforge/settings/launcher.py')
+        startup = payload / 'usr/lib/relayforge/settings/startup.py'
+        startup.write_text(startup.read_text().replace(
+            'Install gnome-wifi-hotspot-tray', 'Install relayforge-tray'))
         copy(payload, 'usr/lib/relayforge/settings/vendor_main.py', ROOT / 'vendor/wifi-relay/settings/main.py')
         copy(payload, 'usr/lib/relayforge/settings/main.py', ROOT / 'desktop/main.py')
         put(payload, 'usr/lib/relayforge/settings/project.json',

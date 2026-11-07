@@ -2,8 +2,8 @@
 Type=Application
 Name=RelayForge Desktop Controls
 Comment=Start RelayForge desktop controls at login
-Exec=wifi-hotspot-enable-extension
-TryExec=wifi-hotspot-enable-extension
+Exec=relayforge-tray --session-start
+TryExec=relayforge-tray
 Icon=io.github.erhanzeyrek.WifiHotspot
 Terminal=false
 NoDisplay=true

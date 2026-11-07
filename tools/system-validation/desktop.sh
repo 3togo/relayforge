@@ -61,6 +61,6 @@ about_pid=$!
 wait_window "$about_pid" about
 kill "$about_pid"
 # GTK3 tray needs X11. A dedicated Xvfb server is wholly inside the guest.
-GDK_BACKEND=x11 xvfb-run -a bash -c 'wifi-hotspot-tray > /home/ubuntu/results/tray.log 2>&1 & p=$!; sleep 8; kill -0 "$p"; kill "$p"'
+GDK_BACKEND=x11 xvfb-run -a bash -c 'relayforge-tray > /home/ubuntu/results/tray.log 2>&1 & p=$!; sleep 8; kill -0 "$p"; kill "$p"'
 gnome-extensions disable relayforge-validation@example.invalid
 gnome-extensions disable wifi-relay@3togo.github.io

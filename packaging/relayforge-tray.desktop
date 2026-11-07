@@ -2,8 +2,8 @@
 Type=Application
 Name=RelayForge Tray
 Comment=Show RelayForge desktop controls
-Exec=wifi-hotspot-tray --show-icon
-TryExec=wifi-hotspot-tray
+Exec=relayforge-tray --show-icon
+TryExec=relayforge-tray
 Icon=io.github.erhanzeyrek.WifiHotspot
 Terminal=false
 Categories=Network;

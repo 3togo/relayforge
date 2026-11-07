@@ -108,9 +108,12 @@ class DebPackagingTests(unittest.TestCase):
                     self.assertIn(dependency, tray_depends)
                 self.assertFalse((payload / 'usr/lib/relayforge/settings/tray.py').exists())
                 self.assertFalse((payload / 'etc/xdg/autostart').exists())
-                launcher = tray / 'usr/bin/wifi-hotspot-tray'
+                launcher = tray / 'usr/bin/relayforge-tray'
                 self.assertEqual(launcher.stat().st_mode & 0o777, 0o755)
                 subprocess.run(['sh', '-n', str(launcher)], check=True)
+                self.assertEqual((tray / 'usr/bin/wifi-hotspot-tray').resolve(), launcher.resolve())
+                self.assertEqual((tray / 'usr/share/man/man1/wifi-hotspot-tray.1').resolve(),
+                                 (tray / 'usr/share/man/man1/relayforge-tray.1').resolve())
                 self.assertEqual((tray / 'usr/lib/relayforge/settings/tray.py').read_bytes(),
                                  (ROOT / 'desktop/tray.py').read_bytes())
                 self.assertEqual((payload / 'usr/lib/relayforge/settings/main.py').read_bytes(),
@@ -139,8 +142,8 @@ class DebPackagingTests(unittest.TestCase):
                     entry.read(tray / name)
                     desktop = entry['Desktop Entry']
                     self.assertTrue(desktop['Name'].startswith('RelayForge'))
-                    self.assertEqual(desktop['Exec'], 'wifi-hotspot-tray ' + option)
-                    self.assertEqual(desktop['TryExec'], 'wifi-hotspot-tray')
+                    self.assertEqual(desktop['Exec'], 'relayforge-tray ' + option)
+                    self.assertEqual(desktop['TryExec'], 'relayforge-tray')
                     self.assertNotIn('NotShowIn', desktop)
                     if shutil.which('desktop-file-validate'):
                         subprocess.run(['desktop-file-validate', str(tray / name)], check=True)

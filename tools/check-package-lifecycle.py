@@ -127,6 +127,9 @@ def check(args, originals):
         autostart.write_text('[Desktop Entry]\nType=Application\nHidden=true\n')
         saved_autostart = autostart.read_bytes()
         dpkg('--install', args.new_package, args.new_gnome, args.new_tray)
+        canonical_tray = root / 'usr/bin/relayforge-tray'
+        assert canonical_tray.is_file()
+        assert (root / 'usr/bin/wifi-hotspot-tray').resolve() == canonical_tray.resolve()
         assert autostart.read_bytes() == saved_autostart
         preserved()
         # Controls can be removed without removing the service/settings package.
@@ -139,6 +142,8 @@ def check(args, originals):
         assert not tray_script.exists() and executable.exists()
         assert all(path.exists() for path in desktop_files)
         assert not (root / 'usr/bin/wifi-hotspot-tray').exists()
+        assert not (root / 'usr/bin/wifi-hotspot-tray').is_symlink()
+        assert not (root / 'usr/bin/relayforge-tray').exists()
         assert autostart.read_bytes() == saved_autostart
         dpkg('--install', args.new_tray)
         assert tray_script.exists() and autostart.read_bytes() == saved_autostart

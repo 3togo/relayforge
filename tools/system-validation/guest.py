@@ -181,6 +181,8 @@ def main():
                                           'relayforge-tray', 'relayforge-gnome'))
     assert Path('/usr/lib/relayforge/relayforge-service').exists()
     assert not Path('/usr/bin/wifi-hotspot-tray').exists()
+    assert not Path('/usr/bin/wifi-hotspot-tray').is_symlink()
+    assert not Path('/usr/bin/relayforge-tray').exists()
     check('companion-reinstall', lambda: run('apt-get', 'install', '-y',
           *map(str, sorted((packages_root / 'networkmanager-2').glob('*.deb')))))
     assert autostart.read_text().endswith('Hidden=true\n')
@@ -197,6 +199,8 @@ def main():
     assert Path('/etc/wifi-hotspot.conf').read_bytes() == saved
     assert prefs.exists()
     assert not Path('/usr/bin/wifi-hotspot-tray').exists()
+    assert not Path('/usr/bin/wifi-hotspot-tray').is_symlink()
+    assert not Path('/usr/bin/relayforge-tray').exists()
     check('purge', lambda: run('dpkg', '--purge', 'relayforge',
                               'relayforge-tray', 'relayforge-gnome'))
     assert Path('/etc/wifi-hotspot.conf').read_bytes() == saved

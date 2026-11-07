@@ -242,9 +242,11 @@ Exports are reproducible for the same committed revision, ignore workspace edits
 and refuse existing outputs. Commit intended source first: `HEAD` cannot include
 uncommitted features. This is a source export, not a secret or licensing audit.
 
-With the tray companion installed, the tray starts at your next graphical login. To start it now,
-run `wifi-hotspot-tray` as your desktop user (without sudo), or open **Wi-Fi
-Relay Tray** from the application menu. Login startup honors the saved
+With the tray companion installed, the tray starts at your next graphical login.
+To start it now, run `relayforge-tray` as your desktop user (without sudo), or
+open **RelayForge Tray** from the application menu. The former
+`wifi-hotspot-tray` command remains a compatibility alias for existing shortcuts.
+Login startup honors the saved
 `Start desktop controls at login` preference and icon visibility preference.
 The panel needs AppIndicator/StatusNotifier support; on GNOME, an enabled
 AppIndicator extension is needed to display this tray. The package does not
@@ -254,7 +256,7 @@ by creating `~/.config/autostart/relayforge-tray.desktop` containing:
 ```ini
 [Desktop Entry]
 Type=Application
-Name=Wi-Fi Relay Tray
+Name=RelayForge Tray
 Hidden=true
 ```
 
