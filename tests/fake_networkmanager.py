@@ -71,14 +71,23 @@ def property_value(path,interface,name):
         point=ACCESS_POINTS[path]
         return {'Ssid':GLib.Variant('ay',point['ssid']),'Frequency':GLib.Variant('u',point['frequency']),
                 'Strength':GLib.Variant('y',point['strength']),'HwAddress':GLib.Variant('s','aa:bb:cc:dd:ee:01')}[name]
+    if path==ROOT and name=='ActiveConnections':
+        return GLib.Variant('ao',[ROOT+'/ActiveConnection/1', *state['active']])
     if path==ROOT and name=='Capabilities':
         return GLib.Variant('au',[0x7001] if control.get('native') else [])
+    if control.get('separate') and path==ROOT+'/Devices/3':
+        return {'State': GLib.Variant('u',30 if control.get('upstream_missing') else 100),
+                'ActiveConnection': GLib.Variant('o',ROOT+'/ActiveConnection/1'),
+                'WirelessCapabilities': GLib.Variant('u',0)}[name]
+    if control.get('separate') and path==ROOT+'/Devices/1':
+        return {'State': GLib.Variant('u',100 if control.get('parent_busy') else 30),
+                'WirelessCapabilities': GLib.Variant('u',0x40)}[name]
     if path==ROOT+'/Devices/1':
         return {'State':GLib.Variant('u',30 if control.get('upstream_missing') else 100),'ActiveConnection':GLib.Variant('o',ROOT+'/ActiveConnection/1'),
                 'WirelessCapabilities':GLib.Variant('u',0 if control.get('no_ap') else 0x40),
                 'AccessPoints':GLib.Variant('ao',[path for path in ACCESS_POINTS if not control.get('no_scan')])}[name]
     if path==ROOT+'/ActiveConnection/1':
-        return {'State':GLib.Variant('u',2),'Uuid':GLib.Variant('s','22222222-2222-4222-a222-222222222222' if control.get('upstream_changed') else '11111111-1111-4111-a111-111111111111')}[name]
+        return {'State':GLib.Variant('u',2),'Connection':GLib.Variant('o',ROOT+'/Settings/1'),'Uuid':GLib.Variant('s','22222222-2222-4222-a222-222222222222' if control.get('upstream_changed') else '11111111-1111-4111-a111-111111111111')}[name]
     if '/Devices/' in path:
         return GLib.Variant('u',20 if control.get('unavailable') else 30)
     if '/ActiveConnection/' in path:
@@ -107,9 +116,18 @@ def dispatch(_bus,sender,path,interface,method,parameters,invocation):
             if method=='Radio':
                 result=dict(CAPTURE)
                 if band:result=band.radio(result)
+                elif control.get('separate'):
+                    if iface=='demo1':
+                        result['wifi_iface']='demo1'
+                        result['info']=result['info'].replace('demo0','demo1').replace('wiphy 0','wiphy 1')
+                        result['phy']=result['phy'].replace('phy0','phy1')
+                        result['link']='Connected to aa:bb:cc:dd:ee:ff (on demo1)\n\tSSID: Test upstream\n\tfreq: 2412\n'
+                    else:result['link']='Not connected.\n'
                 else:result['link']=result['link'].replace('2412',str(station_frequency(control)))
             elif method=='Identity':
-                if iface==CAPTURE['wifi_iface']:
+                if iface=='demo1' and control.get('separate'):
+                    result=dict(ifindex=9,mac='02:11:22:33:44:66',phy=0 if control.get('same_phy') else 1)
+                elif iface==CAPTURE['wifi_iface']:
                     result=dict(ifindex=8 if control.get('parent_replaced') else 7,mac='02:11:22:33:44:55',phy=0)
                 else:
                     result=state['interfaces'].get(iface)
@@ -117,6 +135,8 @@ def dispatch(_bus,sender,path,interface,method,parameters,invocation):
                         result=dict(result,ifindex=result['ifindex']+1,mac='02:99:99:99:99:99')
             elif method=='Interfaces':
                 result=[dict(name=CAPTURE['wifi_iface'],phy=0,kind='managed'),dict(name='',phy=0,kind='P2P-device')]
+                if control.get('separate'):
+                    result.append(dict(name='demo1',phy=0 if control.get('same_phy') else 1,kind='managed'))
                 result += [dict(name=name,phy=0,kind='AP') for name in state['interfaces']]
                 if control.get('sibling'):
                     result.append(dict(name='foreign0',phy=0,kind='AP'))
@@ -143,8 +163,8 @@ def dispatch(_bus,sender,path,interface,method,parameters,invocation):
             elif method=='VerifyAp':
                 if control.get('bad_ap'):
                     raise ValueError('Wrong AP channel')
-                expected_frequency = band.ap_values(band.ap)['Frequency'].unpack() if band else station_frequency(control)
-                assert iface in state['interfaces'] and request['frequency']==expected_frequency
+                expected_frequency = 5745 if control.get('separate') else (band.ap_values(band.ap)['Frequency'].unpack() if band else station_frequency(control))
+                assert (iface in state['interfaces'] or control.get('separate') and iface==CAPTURE['wifi_iface']) and request['frequency']==expected_frequency
                 result=None
             elif method=='Clients':
                 result=[dict(mac='02:aa:bb:cc:dd:ee',ip='192.0.2.2',hostname='')] if control.get('client') else []
@@ -198,7 +218,9 @@ def dispatch(_bus,sender,path,interface,method,parameters,invocation):
             invocation.return_value(GLib.Variant('(o)',(ROOT+'/ActiveConnection/1',)))
         elif method=='GetDeviceByIpIface':
             iface=args[0]
-            if iface==CAPTURE['wifi_iface']:
+            if iface=='demo1' and control.get('separate'):
+                value=ROOT+'/Devices/3'
+            elif iface==CAPTURE['wifi_iface']:
                 value=ROOT+'/Devices/1'
             elif iface in state['interfaces']:
                 value=ROOT+'/Devices/2'
@@ -207,11 +229,16 @@ def dispatch(_bus,sender,path,interface,method,parameters,invocation):
             invocation.return_value(GLib.Variant('(o)',(value,)))
         elif method=='ListConnections':
             invocation.return_value(GLib.Variant('(ao)',([ROOT+'/Settings/1',*state['profiles']],)))
+            if control.get('vanish_after_list'):
+                for owned_path in list(state['profiles']):
+                    remove_profile(owned_path)
         elif method=='GetSettings':
             if path==ROOT+'/Settings/1':
                 settings={'connection':{'uuid':GLib.Variant('s','11111111-1111-4111-a111-111111111111'),'id':GLib.Variant('s','Untouched upstream')},
                           '802-11-wireless':{'mode':GLib.Variant('s','infrastructure')}}
             else:
+                if control.get('fail_existing_settings'):
+                    raise ValueError('Existing profile cannot be read')
                 record=state['profiles'][path]
                 settings={section:{key:record['variant'].lookup_value(section,None).lookup_value(key,None)
                                    for key in fields if key!='psk'} for section,fields in record['settings'].items()}
@@ -224,6 +251,11 @@ def dispatch(_bus,sender,path,interface,method,parameters,invocation):
                 raise ValueError('Must not delete upstream')
             if control.get('cleanup_fails'):
                 raise ValueError('Simulated profile deletion failure')
+            if control.get('vanish_before_delete'):
+                remove_profile(path)
+                raise ValueError('Volatile connection was already removed')
+            if path not in state['profiles']:
+                raise ValueError('No such connection')
             remove_profile(path)
             invocation.return_value(GLib.Variant('()',()))
         elif method=='AddAndActivateConnection2':
@@ -243,25 +275,29 @@ def dispatch(_bus,sender,path,interface,method,parameters,invocation):
             assert options=={'persist':'volatile','bind-activation':'dbus-client'}
             assert settings['connection']['autoconnect'] is False
             assert settings['802-11-wireless']['mode']=='ap'
-            expected_channel = {1:149,2:1,3:6,4:36}[band.ap] if band else (6 if control.get('roamed') else 1)
+            expected_channel = 149 if control.get('separate') else ({1:149,2:1,3:6,4:36}[band.ap] if band else (6 if control.get('roamed') else 1))
             assert settings['802-11-wireless']['channel']==expected_channel
             # A psk-flags value makes NetworkManager discard the supplied PSK and
             # ask an agent for it, so the profile must not carry one.
             assert 'psk-flags' not in settings['802-11-wireless-security']
+            # Match NetworkManager's int32 schema, not merely an equal scalar.
+            security_variant=parameters.get_child_value(0).lookup_value('802-11-wireless-security',None)
+            pmf=security_variant.lookup_value('pmf',GLib.VariantType.new('i'))
+            assert pmf is not None and pmf.unpack()==1
             assert settings['802-11-wireless-security']['proto']==['rsn']
             assert settings['802-11-wireless-security']['pairwise']==['ccmp']
             assert settings['802-11-wireless-security']['group']==['ccmp']
             assert settings['ipv4']['address-data']==[{'address':'192.168.12.1','prefix':24}]
             assert settings['ipv4']['never-default'] is True
             assert settings['ipv6']['method']=='disabled'
-            assert settings['connection']['interface-name']!=CAPTURE['wifi_iface']
+            assert (settings['connection']['interface-name']==CAPTURE['wifi_iface']) == bool(control.get('separate'))
             assert bool(settings['user']['data']['io.github.relayforge.owner'])
             if control.get('deny_activation'):
                 raise ValueError('Simulated activation denial with credentials that must not leak')
             variant=parameters.get_child_value(0)
             iface=settings['connection']['interface-name']
-            native=control.get('native',False)
-            assert device==('/' if native else ROOT+'/Devices/2')
+            native=control.get('native',False) and not control.get('separate')
+            assert device==(ROOT+'/Devices/1' if control.get('separate') else '/' if native else ROOT+'/Devices/2')
             if native:
                 assert settings['user']['data']['org.freedesktop.NetworkManager.wifi-relay.parent']==CAPTURE['wifi_iface']
                 state['interfaces'][iface]=dict(ifindex=102,mac='02:77:88:99:aa:bb',phy=0)
@@ -310,7 +346,7 @@ if not CONTROL().get('band_switch'):
     for index in ACCESS_POINTS:
         register(index,device_xml())
 profile_xml='''<node><interface name="org.freedesktop.NetworkManager.Settings.Connection"><method name="GetSettings"><arg type="a{sa{sv}}" direction="out"/></method><method name="Delete"/></interface></node>'''
-for number in (1,2):
+for number in (1,2,3):
     register(ROOT+f'/Settings/{number}',profile_xml)
     register(ROOT+f'/Devices/{number}',device_xml())
     register(ROOT+f'/ActiveConnection/{number}',device_xml())

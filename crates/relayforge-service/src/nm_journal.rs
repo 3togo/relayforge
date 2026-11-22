@@ -12,6 +12,9 @@ use std::{
     path::Path,
 };
 pub type Result<T> = std::result::Result<T, &'static str>;
+fn is_false(value: &bool) -> bool {
+    !*value
+}
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Owned {
@@ -22,6 +25,8 @@ pub struct Owned {
     pub parent: String,
     pub phy: u32,
     pub helper: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dedicated: bool,
     pub mac: String,
     pub ifindex: Option<u32>,
 }
@@ -53,9 +58,20 @@ impl Owned {
             parent: parent.into(),
             phy,
             helper,
+            dedicated: false,
             mac,
             ifindex: None,
         };
+        record.validate()?;
+        Ok(record)
+    }
+    pub fn dedicated(parent: &str, phy: u32, mac: String, ifindex: u32) -> Result<Self> {
+        let mut record = Self::new(parent, phy, false)?;
+        record.version = 2;
+        record.interface = parent.into();
+        record.dedicated = true;
+        record.mac = mac;
+        record.ifindex = Some(ifindex);
         record.validate()?;
         Ok(record)
     }
@@ -66,10 +82,10 @@ impl Owned {
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         };
         let parts: Vec<_> = self.uuid.split('-').collect();
-        if self.version != 1
+        if self.version != if self.dedicated { 2 } else { 1 }
             || self.token.len() != 32
             || !hex(&self.token)
-            || self.interface != format!("rf{}", &self.token[..10])
+            || !self.dedicated && self.interface != format!("rf{}", &self.token[..10])
             || parts.iter().map(|v| v.len()).collect::<Vec<_>>() != [8, 4, 4, 4, 12]
             || !parts.iter().all(|v| hex(v))
             || self.mac.split(':').map(|v| v.len()).collect::<Vec<_>>() != [2; 6]
@@ -82,7 +98,10 @@ impl Owned {
         relayforge_core::config::parse_patch(
             &serde_json::json!({"WIFI_IFACE":self.parent}).to_string(),
         )?;
-        if self.parent == self.interface {
+        if self.dedicated
+            && (self.helper || self.parent != self.interface || self.ifindex.is_none())
+            || !self.dedicated && self.parent == self.interface
+        {
             return Err("Invalid native ownership parent");
         }
         Ok(())
@@ -356,6 +375,26 @@ impl<T: Record> Journal<T> {
 mod tests {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
+    #[test]
+    fn dedicated_records_preserve_physical_identity_and_old_records_still_load() {
+        let owned = Owned::dedicated("radio9", 7, "10:22:33:44:55:66".into(), 11).unwrap();
+        assert_eq!(owned.interface, "radio9");
+        assert!(!owned.helper);
+        assert_eq!(owned.version, 2);
+        let mut invalid = owned.clone();
+        invalid.helper = true;
+        assert!(invalid.validate().is_err());
+        invalid = owned.clone();
+        invalid.parent = "other0".into();
+        assert!(invalid.validate().is_err());
+        let old = Owned::new("radio2", 3, true).unwrap();
+        let mut value = serde_json::to_value(&old).unwrap();
+        value.as_object_mut().unwrap().remove("dedicated");
+        let decoded: Owned = serde_json::from_value(value).unwrap();
+        assert_eq!(old, decoded);
+        assert!(decoded.validate().is_ok());
+    }
+
     #[test]
     fn locks_validates_and_preserves_external_edits() {
         let path =

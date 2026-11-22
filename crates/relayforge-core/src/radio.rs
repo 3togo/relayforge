@@ -456,6 +456,17 @@ impl Snapshot {
             {
                 return Err("NetworkManager backend does not support the configured overrides");
             }
+            if config::separate_wifi(&config) {
+                if config["WIFI_IFACE"] == config["INTERNET_IFACE"] {
+                    return Err("Separate Wi-Fi roles require different adapters");
+                }
+                if self.interface_type != "managed" || connected {
+                    return Err(
+                        "Disconnect the hotspot adapter after connecting the Internet adapter",
+                    );
+                }
+                return self.independent_plan(&config);
+            }
             if self.interface_type != "managed" || !connected {
                 return Err("Connect the selected managed Wi-Fi adapter before sharing");
             }
@@ -515,6 +526,12 @@ impl Snapshot {
         if config["WIFI_IFACE"] == config["INTERNET_IFACE"] {
             return Err("Connect to Wi-Fi before sharing this adapter's connection");
         }
+        self.independent_plan(&config)
+    }
+
+    fn independent_plan(&self, config: &Config) -> Result<StartPlan, &'static str> {
+        let caps = &self.capabilities;
+        let requested = config["FREQ_BAND"].as_str();
         let target = if requested != "auto" {
             requested
         } else if caps.ap_5ghz {
@@ -546,6 +563,29 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn separate_radios_use_ap_channels_without_requiring_ap_sta_concurrency() {
+        let mut radio = Snapshot::parse(&Capture::demo("radio8")).unwrap();
+        radio.capabilities.ap_sta_concurrent = false;
+        let mut config = config::defaults();
+        config.extend([
+            ("WIFI_IFACE".into(), "radio8".into()),
+            ("INTERNET_IFACE".into(), "radio3".into()),
+            ("BACKEND".into(), "networkmanager".into()),
+            ("NM_SEPARATE_RADIOS".into(), "1".into()),
+        ]);
+        let plan = radio.preflight(&config).unwrap();
+        assert_eq!(plan.channel, Some(1));
+        assert!(!plan.switch_upstream);
+        config.insert("INTERNET_IFACE".into(), "radio8".into());
+        assert!(radio.preflight(&config).is_err());
+        config.insert("INTERNET_IFACE".into(), "radio3".into());
+        radio.capabilities.current_sta_ssid = "Existing connection".into();
+        assert!(radio.preflight(&config).is_err());
+        config.insert("NM_SEPARATE_RADIOS".into(), "invalid".into());
+        assert!(config::validate(&config).is_err());
+    }
+
     #[test]
     fn adapter_without_ap_mode_cannot_be_used_as_hotspot() {
         let mut record = Capture::demo("wlxe84e0648d7eb");

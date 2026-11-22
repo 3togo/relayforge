@@ -22,9 +22,13 @@ class Bench:
         self.update()
         self.capture=capture()
         self.capture['link']='Connected to aa:bb:cc:dd:ee:ff (on demo0)\n\tSSID: Test upstream\n\tfreq: 2412\n'
+        if options.get('separate'):
+            self.capture['link']='Not connected.\n'
         (self.path/'capture.json').write_text(json.dumps(self.capture))
         self.config=self.path/'config'
         self.config.write_text('WIFI_IFACE=demo0\nINTERNET_IFACE=demo0\nBACKEND=networkmanager\nSSID=Native Test\nPASSPHRASE=must-never-appear-in-diagnostics\n')
+        if options.get('separate'):
+            self.config.write_text(self.config.read_text().replace('INTERNET_IFACE=demo0', 'INTERNET_IFACE=demo1\nNM_SEPARATE_RADIOS=1'))
         self.config.chmod(0o600)
 
     def update(self, **options):
@@ -71,6 +75,68 @@ def bench(**options):
 
 
 class NativeNetworkManagerTests(unittest.TestCase):
+    def test_old_networkmanager_internet_selector_keeps_single_radio_behavior(self):
+        with bench() as (context, _):
+            context.config.write_text(context.config.read_text().replace('INTERNET_IFACE=demo0', 'INTERNET_IFACE=eth0'))
+            with context.service() as (bus, _):
+                self.assertTrue(decode_reply('Start', call(bus, 'Start'))['success'])
+                self.assertTrue(decode_reply('Stop', call(bus, 'Stop')))
+                context.assert_clean(self)
+
+    def test_separate_internet_adapter_needs_no_ap_support_and_hotspot_uses_its_own_channel(self):
+        with bench(separate=True, band5=True) as (context, _), context.service() as (bus, _):
+            started = decode_reply('Start', call(bus, 'Start'))
+            self.assertTrue(started['success'], started)
+            self.assertEqual(started['status']['phy_iface'], 'demo0')
+            self.assertEqual(started['status']['iface'], 'demo0')
+            self.assertEqual(context.events('interface-created'), [])
+            self.assertEqual(started['status']['band'], '5')
+            wait_for(lambda: decode_reply('GetStatus', call(bus, 'GetStatus'))['active'])
+            self.assertTrue(decode_reply('Stop', call(bus, 'Stop')))
+            context.assert_clean(self)
+            self.assertEqual(context.events('interface-deleted'), [])
+
+    def test_stop_tolerates_volatile_profile_removal_but_preserves_real_read_errors(self):
+        for race in ('vanish_after_list', 'vanish_before_delete', 'fail_existing_settings'):
+            with self.subTest(race=race), bench(separate=True, retain_profile=True) as (context, _), context.service() as (bus, _):
+                self.assertTrue(decode_reply('Start', call(bus, 'Start'))['success'])
+                context.update(**{race: True})
+                stopped = decode_reply('Stop', call(bus, 'Stop'))
+                self.assertEqual(stopped, race != 'fail_existing_settings')
+                if not stopped:
+                    self.assertTrue((context.state / 'networkmanager.json').exists())
+                    context.update(**{race: False})
+                    self.assertTrue(decode_reply('Stop', call(bus, 'Stop')))
+                context.assert_clean(self)
+                self.assertEqual(context.events('interface-deleted'), [])
+
+    def test_separate_hotspot_recovery_preserves_both_physical_adapters(self):
+        with bench(separate=True) as (context, _):
+            with context.service() as (bus, process):
+                self.assertTrue(decode_reply('Start', call(bus, 'Start'))['success'])
+                process.kill()
+                process.wait(timeout=5)
+            with context.service() as (bus, _):
+                self.assertFalse(decode_reply('GetStatus', call(bus, 'GetStatus'))['active'])
+                context.assert_clean(self)
+                self.assertEqual(context.events('interface-deleted'), [])
+                self.assertEqual(context.events('interface-created'), [])
+
+    def test_separate_radio_rejects_busy_parent_and_shared_phy_before_mutation(self):
+        for option in ('parent_busy', 'same_phy'):
+            with self.subTest(option=option), bench(separate=True, **{option: True}) as (context, _), context.service() as (bus, _):
+                result = decode_reply('Start', call(bus, 'Start'))
+                self.assertFalse(result['success'], result)
+                self.assertEqual(context.events('interface-created'), [])
+                self.assertEqual(context.events('activation-request'), [])
+
+    def test_separate_internet_loss_cleans_only_owned_hotspot(self):
+        with bench(separate=True) as (context, _), context.service() as (bus, _):
+            self.assertTrue(decode_reply('Start', call(bus, 'Start'))['success'])
+            context.update(upstream_missing=True)
+            wait_for(lambda: not decode_reply('GetStatus', call(bus, 'GetStatus'))['active'], seconds=10)
+            context.assert_clean(self)
+
     def test_capabilities_explain_native_option_restrictions_without_activation(self):
         with bench() as (context, _), context.service() as (bus, _):
             capabilities = decode_reply('GetCapabilities', call(bus, 'GetCapabilities'))

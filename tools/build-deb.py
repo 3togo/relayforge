@@ -250,8 +250,10 @@ def build(args):
             json.dumps({'name': 'RelayForge', 'version': version}) + '\n')
         put(payload, 'usr/bin/wifi-hotspot-settings',
             '#!/bin/sh\nexec /usr/bin/python3 /usr/lib/relayforge/settings/launcher.py "$@"\n', 0o755)
-        for name in ('upstream_main.py', 'device_info.py', 'adapter_limits.py'):
+        for name in ('upstream_main.py', 'device_info.py', 'adapter_limits.py', 'adapter_setup.py'):
             copy(payload, 'usr/lib/relayforge/settings/' + name, ROOT / 'desktop' / name)
+        copy(payload, 'usr/lib/relayforge/relayforge-adapter-setup', ROOT / 'packaging/relayforge-adapter-setup')
+        (payload / 'usr/lib/relayforge/relayforge-adapter-setup').chmod(0o755)
         put(payload, 'DEBIAN/conffiles',
             '/etc/apparmor.d/usr.lib.relayforge.relayforge-service\n')
         copy(payload, 'usr/share/applications/io.github.erhanzeyrek.WifiHotspot.desktop',
@@ -271,7 +273,7 @@ def build(args):
             print(shared.stderr, end='', file=sys.stderr)
         depends = next(line.split('=', 1)[1] for line in shared.stdout.splitlines() if line.startswith('shlibs:Depends='))
         dependencies = [depends] if depends else []
-        dependencies += ['dbus', 'polkitd', 'network-manager', 'iw', 'iproute2',
+        dependencies += ['dbus', 'polkitd', 'pkexec', 'network-manager', 'iw', 'iproute2',
                          'python3 (>= 3.10)', 'python3-gi', 'gir1.2-gtk-4.0', 'gir1.2-adw-1']
         dependencies += [f'{DESKTOP_PACKAGES[name][0]} (= {DESKTOP_PACKAGES[name][1]})'
                          for name in integrations]

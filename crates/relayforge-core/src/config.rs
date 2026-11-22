@@ -38,6 +38,13 @@ pub fn defaults() -> Config {
     .collect()
 }
 
+/// Dedicated roles are explicit; old NetworkManager configurations retain their
+/// original same-radio behavior even when INTERNET_IFACE was an ignored value.
+pub fn separate_wifi(config: &Config) -> bool {
+    config.get("BACKEND").map(String::as_str) == Some("networkmanager")
+        && config.get("NM_SEPARATE_RADIOS").map(String::as_str) == Some("1")
+}
+
 /// Match Python's Unicode-16 str.isprintable, including its ASCII-space exception.
 pub fn printable(c: char) -> bool {
     c == ' '
@@ -193,7 +200,8 @@ fn validate_field(key: &str, v: &str) -> Result<(), &'static str> {
         }
         "COUNTRY" => v.len() == 2 && v.bytes().all(|b| b.is_ascii_uppercase()),
         "ETC_HOSTS" | "NO_DNS" | "NO_DNSMASQ" | "HIDDEN" | "MAC_FILTER" | "ISOLATE_CLIENTS"
-        | "IEEE80211N" | "IEEE80211AC" | "IEEE80211AX" | "NO_VIRT" | "USE_PSK" => {
+        | "IEEE80211N" | "IEEE80211AC" | "IEEE80211AX" | "NO_VIRT" | "USE_PSK"
+        | "NM_SEPARATE_RADIOS" => {
             matches!(v, "0" | "1")
         }
         _ => return Err("Unsupported configuration key"),

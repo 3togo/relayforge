@@ -42,6 +42,22 @@ def events(directory):
     except (FileNotFoundError,json.JSONDecodeError):return []
 
 class SuspendTests(unittest.TestCase):
+    def test_separate_radios_resume_against_the_internet_radio_identity(self):
+        with nm.bench(separate=True) as (c, _), logind(c.path), c.service() as (bus, _):
+            wait_for(lambda: 'inhibit' in events(c.path))
+            start(bus)
+            power(bus, True)
+            wait_for(lambda: status(bus)['state'] == 'suspended')
+            c.assert_clean(self)
+            power(bus, False)
+            wait_for(lambda: status(bus)['active'], seconds=13)
+            self.assertEqual(status(bus)['iface'], 'demo0')
+            self.assertEqual(len(c.events('activation-request')), 2)
+            self.assertEqual(c.events('interface-created'), [])
+            self.assertTrue(decode_reply('Stop', call(bus, 'Stop')))
+            c.assert_clean(self)
+            self.assertEqual(c.events('interface-deleted'), [])
+
     def test_nm_sleep_releases_inhibitor_and_resumes_only_after_stability(self):
         with nm.bench() as (c,_),logind(c.path),c.service() as (bus,_):
             wait_for(lambda:'inhibit' in events(c.path));start(bus)

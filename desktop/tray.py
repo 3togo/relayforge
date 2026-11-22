@@ -14,6 +14,7 @@ from startup import get_auto_start
 from visibility import get_tray_visible
 from lifecycle import CodeRevision, replace_tray_instance
 from service_client import decode_reply
+from adapter_setup import Bus as AdapterBus, discover, apply_authorized as apply_roles, background
 
 BUS_NAME = 'io.github.erhanzeyrek.WifiHotspot'
 OBJECT_PATH = '/io/github/erhanzeyrek/WifiHotspot'
@@ -31,6 +32,8 @@ class HotspotTray(Gtk.Application):
                              'Show the tray icon in this session', None)
         self.add_main_option('session-start', 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
                              'Refresh tray controls after package installation', None)
+        self.add_main_option('setup-adapters', 0, GLib.OptionFlags.NONE, GLib.OptionArg.NONE,
+                             'Choose Internet and hotspot adapters', None)
         self.manual_start = False
         self.proxy = None
         self.indicator = None
@@ -46,12 +49,15 @@ class HotspotTray(Gtk.Application):
         self.restarting = False
         directory = Path(__file__).resolve().parent
         self.code_revision = CodeRevision(directory / name for name in
-            ('tray.py', 'startup.py', 'visibility.py', 'preferences.py', 'lifecycle.py', 'service_client.py'))
+            ('tray.py', 'startup.py', 'visibility.py', 'preferences.py', 'lifecycle.py', 'service_client.py', 'adapter_setup.py'))
 
     def do_command_line(self, command_line):
-        if command_line.get_options_dict().contains('show-icon'):
+        if (command_line.get_options_dict().contains('show-icon') or
+                command_line.get_options_dict().contains('setup-adapters')):
             self.manual_start = True
         self.activate()
+        if command_line.get_options_dict().contains('setup-adapters'):
+            self._setup_adapters()
         return 0
 
     def _update_visibility(self):
@@ -274,6 +280,7 @@ class HotspotTray(Gtk.Application):
             self.client_rows[index].set_label(text)
             self.client_rows[index].show()
         self.quit_item.set_sensitive(not self.busy and self.proxy is not None)
+        self.adapter_setup_item.set_sensitive(not self.busy and not self.status.get('active') and not self.status.get('desired_active'))
 
     def _create_menu(self):
         # AppIndicator exports this menu to the panel. Replacing it dismisses
@@ -304,6 +311,9 @@ class HotspotTray(Gtk.Application):
         self.client_rows = []
         self.client_separator = Gtk.SeparatorMenuItem()
         self.menu.append(self.client_separator)
+        self.adapter_setup_item = Gtk.MenuItem(label='Set up two Wi-Fi adapters…')
+        self.adapter_setup_item.connect('activate', lambda *_: self._setup_adapters())
+        self.menu.append(self.adapter_setup_item)
         settings = Gtk.MenuItem(label='Hotspot Settings')
         settings.connect('activate', self._open_settings)
         self.menu.append(settings)
@@ -330,7 +340,58 @@ class HotspotTray(Gtk.Application):
             return
         self._request_change('Stop', quit_after_stop=True)
 
-    def _request_change(self, method, quit_after_stop=False):
+    def _setup_adapters(self, fallback=None):
+        if self.busy or self.closed:
+            return
+        self.busy = True
+        self._render()
+        def inspect():
+            return discover(AdapterBus())
+        def ready(result, error):
+            if self.closed:
+                return
+            if error or not result:
+                self.busy = False
+                self._render()
+                if fallback:
+                    fallback()
+                else:
+                    self._error(str(error) if error else 'Connect an idle Wi-Fi adapter on a separate radio, then retry. At least one adapter must support hotspots; moving Internet also requires the other adapter to see your current network.')
+                return
+            plan = result
+            dialog = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION,
+                                       text='Use separate Wi-Fi adapters?')
+            dialog.format_secondary_text(plan.explanation)
+            dialog.add_button('Cancel', Gtk.ResponseType.CANCEL)
+            dialog.add_button('Switch adapters and start hotspot', Gtk.ResponseType.ACCEPT)
+            dialog.set_default_response(Gtk.ResponseType.CANCEL)
+            def respond(widget, response):
+                widget.destroy()
+                if response != Gtk.ResponseType.ACCEPT:
+                    self.busy = False
+                    self._render()
+                    return
+                background(lambda: apply_roles(plan), finished)
+            dialog.connect('response', respond)
+            dialog.show_all()
+        def finished(result, error):
+            if self.closed:
+                return
+            self.busy = False
+            if error:
+                self._operation_error(str(error))
+            elif result.get('status'):
+                self.status = result['status']
+                self.request_error = ''
+            self.revision += 1
+            self._render()
+            self._query()
+        background(inspect, ready)
+
+    def _request_change(self, method, quit_after_stop=False, skip_setup=False):
+        if method == 'Start' and not skip_setup:
+            self._setup_adapters(lambda: self._request_change(method, quit_after_stop, skip_setup=True))
+            return
         self.busy = True
         self.request_error = ''
         self.status.pop('error', None)

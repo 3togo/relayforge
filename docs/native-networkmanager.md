@@ -16,7 +16,12 @@ and MAC. It also checks AP capability, PHY siblings and connected IPv4 routes.
 An AP subnet overlapping an existing connected network is rejected. The profile
 is pinned to the existing upstream band/channel, never becomes a default route,
 and uses WPA2/CCMP, the requested SSID/hidden/isolation settings and shared IPv4
-with the configured gateway. NetworkManager owns DHCP, DNS and NAT routing.
+with the configured gateway. Native NetworkManager mode accepts WPA2 only and
+sets PMF disabled explicitly: NetworkManager's default `wpa-psk` otherwise also
+advertises WPA3/SAE transition mode, which some clients cannot negotiate. WPA2
+RSN/CCMP encryption remains required; the hotspot is never made open. This is a
+security-mode rule, independent of adapter vendor or model. NetworkManager owns
+DHCP, DNS and NAT routing.
 
 Each session uses a private D-Bus connection pinned to NetworkManager's unique
 owner. Activation calls AddAndActivateConnection2 with `persist=volatile` and
@@ -25,7 +30,7 @@ with the PSK marked not-saved; they are never in argv, diagnostics, ownership
 records or staged configuration. A random UUID and private ownership token mark
 the exact profile. The existing upstream profile is never edited or deactivated.
 
-Two interface paths are supported:
+For same-radio sharing, two interface paths are supported:
 
 - If NetworkManager advertises the pinned downstream AP+STA capability `0x7001`,
   its child-interface extension is requested through the same parent user-data
@@ -141,3 +146,63 @@ References: [NM activation API](https://networkmanager.dev/docs/api/latest/gdbus
 [NM connection settings](https://networkmanager.dev/docs/api/latest/settings-connection.html),
 [wireless settings](https://networkmanager.dev/docs/api/latest/settings-802-11-wireless.html),
 [device API](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.Device.html).
+
+## Choosing two Wi-Fi adapters
+
+The tray and settings editor offer **Set up two Wi-Fi adapters…**. Enabling
+sharing also offers this setup when a suitable pair is detected. The dialog
+names the Internet and hotspot interfaces and requires confirmation before
+reading saved credentials or changing networking.
+
+Selection uses NetworkManager's reported AP capability, managed/connected
+state and the kernel's PHY identities. It does not infer capability from a
+vendor, model, bus type or interface name. An idle AP-capable radio is preferred
+so the existing Internet connection can stay where it is. Otherwise, an idle
+radio that sees the current SSID can take over Internet, freeing the connected
+AP-capable radio for sharing. Existing scans are inspected without initiating a
+scan during discovery. Networks with manually assigned addresses require
+manual connection setup to avoid duplicating an address across adapters.
+
+The confirmed switch uses one administrator approval through the fixed,
+root-owned `relayforge-adapter-setup` helper. Its isolated Python entry point
+ignores caller-controlled import paths, accepts only the confirmed plan and
+rediscovers devices before changing anything. It reuses RelayForge's existing
+management authorization. Subsequent D-Bus calls are noninteractive, so separate
+NetworkManager and RelayForge steps cannot produce additional administrator
+password prompts. Cancelling authorization never starts an unprivileged fallback.
+No system-wide NetworkManager authorization policy is relaxed.
+
+After confirmation, NetworkManager supplies any available saved Wi-Fi secrets.
+The app copies the existing connection into a temporary profile, removes its
+old device/band/BSSID bindings and connects the Internet adapter first. The
+original saved profile is unchanged. Credentials are never displayed, logged or
+put into command arguments. Agent-owned credentials may require NetworkManager's
+normal password prompt. A gateway is required before the old connection is
+disconnected; this does not prove Internet access or captive-portal acceptance.
+A hotel may require another sign-in for the other adapter's MAC address.
+
+A NetworkManager checkpoint covers the two selected devices with timed rollback.
+It does not request deletion of unrelated new profiles. The transferred profile
+is volatile and does not autoconnect: it remains usable when the app closes and
+is removed when it disconnects. The original saved network remains available for
+future setup. Failed setup stops owned sharing, restores the prior role settings
+and rolls back the checkpoint. Unconfirmed recovery is reported explicitly.
+If the desktop process dies, NetworkManager's checkpoint timeout restores the
+connections; saved role settings may still need setup again. No network transfer
+is silently repeated after a reboot.
+
+Accepted setup saves `NM_SEPARATE_RADIOS=1`, `WIFI_IFACE` for the hotspot and
+`INTERNET_IFACE` for the connected Wi-Fi Internet source. This explicit option
+preserves the previous behavior of existing configurations, where
+`INTERNET_IFACE` did not select NetworkManager's upstream radio. The dedicated
+hotspot uses the existing physical interface, without requiring virtual-interface
+creation or AP+STA concurrency. Radio permissions, AP channels, device identities
+and upstream association are rechecked during startup and monitoring. Shared IPv4
+continues to follow the host's default routing, including existing VPN policy.
+The existing band, channel, hotspot name and password settings are preserved.
+Stop and recovery delete only the marked hotspot profile, preserving both
+physical interfaces. Dedicated ownership records use version 2; stop sharing
+before downgrading to an older service.
+
+See the [NetworkManager activation and checkpoint API](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.html)
+for connection persistence and rollback semantics.

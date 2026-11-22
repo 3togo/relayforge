@@ -103,6 +103,95 @@ vendor.ServiceClient = SettingsServiceClient
 
 
 class HotspotSettingsWindow(vendor.HotspotSettingsWindow):
+    def _build_ui(self):
+        super()._build_ui()
+        self.adapter_setup_button = Gtk.Button(label='Set up two Wi-Fi adapters…', valign=Gtk.Align.CENTER)
+        self.adapter_setup_button.connect('clicked', self._setup_adapters)
+        self.row_status.add_suffix(self.adapter_setup_button)
+
+    def _on_switch_toggled(self, switch, state):
+        if state and self._loaded and not self._loading_fields and not self._hotspot_busy:
+            self._setup_adapters(fallback=lambda: super(HotspotSettingsWindow, self)._on_switch_toggled(switch, state))
+            return True
+        return super()._on_switch_toggled(switch, state)
+
+    def _setup_adapters(self, *_args, fallback=None):
+        from adapter_setup import Bus, discover, apply_authorized, background
+        if self._closed or self._hotspot_busy:
+            return
+        self._hotspot_busy = True
+        self._set_form_sensitive(False)
+        self.adapter_setup_button.set_sensitive(False)
+        app = self.get_application()
+        app.hold()
+        def release():
+            self._hotspot_busy = False
+            self.adapter_setup_button.set_sensitive(True)
+            self._set_form_sensitive(self._loaded)
+            app.release()
+        def inspect():
+            return discover(Bus())
+        def finished(result, error):
+            release()
+            if self._closed:
+                return
+            if error:
+                self._show_failure('Wi-Fi adapter setup failed', str(error), 'load')
+            else:
+                self._load_data()
+        def ready(result, error):
+            if self._closed:
+                release()
+                return
+            if error or not result:
+                release()
+                if fallback:
+                    fallback()
+                else:
+                    self.add_toast(str(error) if error else 'No suitable pair of independent Wi-Fi adapters is available on the current network.')
+                return
+            plan = result
+            dialog = vendor.MessageDialog(transient_for=self, heading='Use separate Wi-Fi adapters?', body=plan.explanation)
+            answered = False
+            def respond(_dialog, response):
+                nonlocal answered
+                if answered:
+                    return
+                answered = True
+                if response == 'apply':
+                    background(lambda: apply_authorized(plan), finished)
+                else:
+                    release()
+            if vendor.GNOME_DESKTOP:
+                dialog.add_response('cancel', 'Cancel')
+                dialog.add_response('apply', 'Switch adapters and start hotspot')
+                dialog.set_close_response('cancel')
+                dialog.set_default_response('cancel')
+                dialog.connect('response', respond)
+            else:
+                for response, label in (('cancel', 'Cancel'), ('apply', 'Switch adapters and start hotspot')):
+                    button = Gtk.Button(label=label)
+                    def clicked(_button, response=response):
+                        respond(dialog, response)
+                        dialog.close()
+                    button.connect('clicked', clicked)
+                    dialog.buttons.append(button)
+                dialog.connect('close-request', lambda *_: respond(dialog, 'cancel'))
+            dialog.present()
+        def wait_for_saved_fields():
+            if self._closed:
+                release()
+                return GLib.SOURCE_REMOVE
+            if self._save_timer or self.writer.inflight:
+                return GLib.SOURCE_CONTINUE
+            if self._pending_config is not None:
+                release()
+                self.add_toast('Save the pending hotspot settings before setting up adapters.')
+                return GLib.SOURCE_REMOVE
+            background(inspect, ready)
+            return GLib.SOURCE_REMOVE
+        GLib.timeout_add(50, wait_for_saved_fields)
+
     def _show_failure(self, title, error, action):
         locked = isinstance(error, PermissionError) or 'AccessDenied' in str(error)
         self._configuration_locked = locked and action == 'load'

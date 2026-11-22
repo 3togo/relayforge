@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import gi
 gi.require_version('Gtk', '3.0')
@@ -12,6 +12,7 @@ from gi.repository import Gtk, GLib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'vendor/wifi-relay/settings'))
+sys.path.insert(0, str(ROOT / 'desktop'))
 spec = importlib.util.spec_from_file_location('relayforge_tray', ROOT / 'desktop/tray.py')
 tray = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tray)
@@ -32,6 +33,22 @@ class TrayFeedbackTests(unittest.TestCase):
     def labels(self):
         return [item.get_child().get_text() for item in self.app.menu.get_children()
                 if item.get_visible() and isinstance(item.get_child(), Gtk.Label)]
+
+    def test_role_setup_waits_for_confirmation_and_cancel_leaves_network_unchanged(self):
+        plan = Mock(explanation='Use adapter A for Internet and adapter B for the hotspot.')
+        self.app._render = Mock()
+        def immediate(operation, completed):
+            completed(operation(), None)
+        with patch.object(tray, 'AdapterBus'), patch.object(tray, 'discover', return_value=plan), \
+             patch.object(tray, 'apply_roles') as apply, patch.object(tray, 'background', side_effect=immediate):
+            self.app._setup_adapters()
+            self.assertTrue(self.app.busy)
+            apply.assert_not_called()
+            dialog = next(window for window in Gtk.Window.list_toplevels()
+                          if isinstance(window, Gtk.MessageDialog) and window.get_property('text') == 'Use separate Wi-Fi adapters?')
+            dialog.response(Gtk.ResponseType.CANCEL)
+            apply.assert_not_called()
+            self.assertFalse(self.app.busy)
 
     def test_refresh_keeps_open_menu_and_action_widgets(self):
         self.app.status = {'active': True, 'ssid': 'Test', 'client_count': 0}
@@ -105,7 +122,7 @@ class TrayFeedbackTests(unittest.TestCase):
         self.app._query = Mock()
         self.app.proxy.call_finish.return_value = GLib.Variant(
             '(s)', (json.dumps({'success': False, 'error': 'Access denied'}),))
-        self.app._request_change('Start')
+        self.app._request_change('Start', skip_setup=True)
         callback = self.app.proxy.call.call_args.args[-1]
         callback(self.app.proxy, None)
         self.app._signal(None, None, 'StatusChanged',
@@ -117,7 +134,7 @@ class TrayFeedbackTests(unittest.TestCase):
         from gi.repository import Gio
         self.app._render = Mock(); self.app._query = Mock()
         for method in ('Start', 'Stop'):
-            self.app._request_change(method)
+            self.app._request_change(method, skip_setup=True)
             self.assertEqual(self.app.proxy.call.call_args.args[2], Gio.DBusCallFlags.NONE)
         self.app.busy = False
         tray.HotspotTray._query(self.app)

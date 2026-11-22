@@ -99,7 +99,16 @@ class DebPackagingTests(unittest.TestCase):
                 policy = ET.parse(payload / 'usr/share/polkit-1/actions/io.github.erhanzeyrek.WifiHotspot.policy')
                 actions = {a.attrib['id'].rsplit('.', 1)[1]: a for a in policy.findall('action')}
                 self.assertEqual(actions['control'].findtext('defaults/allow_active'), 'yes')
+                self.assertIn('pkexec', [value.strip() for value in depends.split(',')])
                 self.assertEqual(actions['manage'].findtext('defaults/allow_active'), 'auth_admin_keep')
+                annotation = actions['manage'].find("annotate[@key='org.freedesktop.policykit.exec.path']")
+                self.assertIsNotNone(annotation)
+                self.assertEqual(annotation.text, '/usr/lib/relayforge/relayforge-adapter-setup')
+                helper = payload / 'usr/lib/relayforge/relayforge-adapter-setup'
+                self.assertEqual(helper.read_bytes(), (ROOT / 'packaging/relayforge-adapter-setup').read_bytes())
+                self.assertEqual(helper.stat().st_mode & 0o777, 0o755)
+                self.assertTrue(helper.read_text().startswith('#!/usr/bin/python3 -I\n'))
+
                 for action in actions.values():
                     self.assertEqual(action.findtext('defaults/allow_any'), 'no')
                     self.assertEqual(action.findtext('defaults/allow_inactive'), 'no')
@@ -118,7 +127,7 @@ class DebPackagingTests(unittest.TestCase):
                                  (ROOT / 'desktop/tray.py').read_bytes())
                 self.assertEqual((payload / 'usr/lib/relayforge/settings/main.py').read_bytes(),
                                  (ROOT / 'desktop/main.py').read_bytes())
-                for name in ('upstream_main.py', 'device_info.py', 'adapter_limits.py'):
+                for name in ('upstream_main.py', 'device_info.py', 'adapter_limits.py', 'adapter_setup.py'):
                     self.assertEqual((payload / 'usr/lib/relayforge/settings' / name).read_bytes(),
                                      (ROOT / 'desktop' / name).read_bytes())
                 self.assertEqual((payload / 'usr/lib/relayforge/settings/vendor_main.py').read_bytes(),

@@ -32,6 +32,7 @@ const PROFILE: &str = "org.freedesktop.NetworkManager.Settings.Connection";
 const MARKER: &str = "io.github.relayforge.owner";
 // Downstream AP+STA extension advertised by the pinned backend, not a generic NM feature.
 const NATIVE_RELAY_CAPABILITY: u32 = 0x7001;
+const AP_CAPABILITY: u32 = 0x40;
 const PARENT: &str = "org.freedesktop.NetworkManager.wifi-relay.parent";
 pub(crate) type Settings = HashMap<String, HashMap<String, OwnedValue>>;
 pub(crate) fn string(value: &str) -> OwnedValue {
@@ -152,6 +153,10 @@ fn profile(config: &Config, owned: &Owned, plan: &relayforge_core::radio::StartP
             "802-11-wireless-security".into(),
             HashMap::from([
                 ("key-mgmt".into(), string("wpa-psk")),
+                // NetworkManager otherwise adds SAE to wpa-psk. Native mode
+                // accepts WPA_VERSION=2 only: explicitly request WPA2-only
+                // compatibility instead of implicit WPA2/WPA3 transition mode.
+                ("pmf".into(), OwnedValue::from(1i32)),
                 ("psk".into(), string(&config["PASSPHRASE"])),
                 ("proto".into(), strings("rsn")),
                 ("pairwise".into(), strings("ccmp")),
@@ -179,7 +184,7 @@ fn profile(config: &Config, owned: &Owned, plan: &relayforge_core::radio::StartP
         ),
     ]);
     let mut tags = HashMap::from([(MARKER.to_owned(), owned.token.clone())]);
-    if !owned.helper {
+    if !owned.helper && !owned.dedicated {
         tags.insert(PARENT.into(), owned.parent.clone());
     }
     result.insert(
@@ -269,6 +274,46 @@ impl Bus {
     }
     pub(crate) async fn settings(&self, path: &str) -> Result<Settings> {
         self.call(path, PROFILE, "GetSettings", &()).await
+    }
+    async fn connection_paths(&self) -> Result<Vec<OwnedObjectPath>> {
+        self.call(
+            "/org/freedesktop/NetworkManager/Settings",
+            "org.freedesktop.NetworkManager.Settings",
+            "ListConnections",
+            &(),
+        )
+        .await
+    }
+    async fn settings_if_present(&self, path: &OwnedObjectPath) -> Result<Option<Settings>> {
+        match self.settings(path.as_str()).await {
+            Ok(settings) => Ok(Some(settings)),
+            Err(error) => {
+                // Volatile connections can disappear after ListConnections or
+                // DeactivateConnection. Preserve errors for objects still listed.
+                if self.connection_paths().await?.contains(path) {
+                    Err(error)
+                } else {
+                    Ok(None)
+                }
+            }
+        }
+    }
+    async fn active_profile_if_present(
+        &self,
+        active: &OwnedObjectPath,
+    ) -> Result<Option<OwnedObjectPath>> {
+        match self.property(active.as_str(), ACTIVE, "Connection").await {
+            Ok(profile) => Ok(Some(profile)),
+            Err(error) => {
+                let current: Vec<OwnedObjectPath> =
+                    self.property(ROOT, NM, "ActiveConnections").await?;
+                if current.contains(active) {
+                    Err(error)
+                } else {
+                    Ok(None)
+                }
+            }
+        }
     }
     pub(crate) async fn close(self) {
         let _ = timeout(Duration::from_secs(3), self.connection.close()).await;
@@ -473,7 +518,7 @@ impl Platform {
                     .is_some_and(|f| f == f64::from(frequency))
             });
         if phy != owned.phy || kind != "AP" || !matched {
-            return Err("AP is not broadcasting on the unchanged upstream channel");
+            return Err("AP is not broadcasting on the planned hotspot channel");
         }
         Ok(())
     }
@@ -594,8 +639,21 @@ impl Upstream {
 pub(crate) async fn resume_probe(fixture: bool, config: &Config) -> Result<Upstream> {
     let bus = Bus::open(fixture).await?;
     let result = async {
+        let separate = relayforge_core::config::separate_wifi(config);
+        let interface = if separate {
+            &config["INTERNET_IFACE"]
+        } else {
+            &config["WIFI_IFACE"]
+        };
         let (observed, snapshot) =
-            upstream(&bus, &Platform { fixture }, &config["WIFI_IFACE"]).await?;
+            upstream(&bus, &Platform { fixture }, interface, !separate).await?;
+        let snapshot = if !separate {
+            snapshot
+        } else {
+            Platform { fixture }
+                .inspect(&bus, &config["WIFI_IFACE"])
+                .await?
+        };
         snapshot.preflight(config)?;
         if !observed.same_connection(&observed) {
             return Err("Original Wi-Fi association is unavailable");
@@ -606,7 +664,12 @@ pub(crate) async fn resume_probe(fixture: bool, config: &Config) -> Result<Upstr
     bus.close().await;
     result
 }
-async fn upstream(bus: &Bus, platform: &Platform, iface: &str) -> Result<(Upstream, Snapshot)> {
+async fn upstream(
+    bus: &Bus,
+    platform: &Platform,
+    iface: &str,
+    require_ap: bool,
+) -> Result<(Upstream, Snapshot)> {
     let device = bus.device(iface).await?;
     let state: u32 = bus.property(device.as_str(), DEVICE, "State").await?;
     let capabilities: u32 = bus
@@ -616,7 +679,7 @@ async fn upstream(bus: &Bus, platform: &Platform, iface: &str) -> Result<(Upstre
             "WirelessCapabilities",
         )
         .await?;
-    if state != 100 || capabilities & 0x40 == 0 {
+    if state != 100 || require_ap && capabilities & AP_CAPABILITY == 0 {
         return Err("NetworkManager upstream is not connected or lacks AP support");
     }
     let active: OwnedObjectPath = bus
@@ -647,6 +710,8 @@ struct Session {
     bus: Option<Bus>,
     owned: Owned,
     baseline: Upstream,
+    upstream_iface: String,
+    ap_frequency: u32,
     status: Status,
     active: Option<OwnedObjectPath>,
     clients: Json,
@@ -679,21 +744,39 @@ impl Backend {
                 return Err("Owned interface identity changed; refusing cleanup");
             }
         }
-        let paths: Vec<OwnedObjectPath> = bus
-            .call(
-                "/org/freedesktop/NetworkManager/Settings",
-                "org.freedesktop.NetworkManager.Settings",
-                "ListConnections",
-                &(),
-            )
-            .await?;
+        let paths = bus.connection_paths().await?;
         for path in paths {
-            let settings = bus.settings(path.as_str()).await?;
+            let Some(settings) = bus.settings_if_present(&path).await? else {
+                continue;
+            };
             if field(&settings, "connection", "uuid") == Some(&owned.uuid) {
                 if !matches(&settings, &owned) {
                     return Err("Owned NetworkManager profile identity changed; refusing cleanup");
                 }
-                let _: () = bus.call(path.as_str(), PROFILE, "Delete", &()).await?;
+                if owned.dedicated {
+                    let active: Vec<OwnedObjectPath> =
+                        bus.property(ROOT, NM, "ActiveConnections").await?;
+                    for connection in active {
+                        let Some(profile) = bus.active_profile_if_present(&connection).await?
+                        else {
+                            continue;
+                        };
+                        if profile == path {
+                            self.platform.check_identity(&bus, &owned).await?;
+                            let _: () = bus
+                                .call(ROOT, NM, "DeactivateConnection", &(connection,))
+                                .await?;
+                        }
+                    }
+                }
+                if let Err(error) = bus
+                    .call::<(), _>(path.as_str(), PROFILE, "Delete", &())
+                    .await
+                {
+                    if bus.settings_if_present(&path).await?.is_some() {
+                        return Err(error);
+                    }
+                }
             }
         }
         if owned.helper {
@@ -708,27 +791,23 @@ impl Backend {
             }
         }
         for _ in 0..20 {
-            let paths: Vec<OwnedObjectPath> = bus
-                .call(
-                    "/org/freedesktop/NetworkManager/Settings",
-                    "org.freedesktop.NetworkManager.Settings",
-                    "ListConnections",
-                    &(),
-                )
-                .await?;
+            let paths = bus.connection_paths().await?;
             let mut profile_present = false;
             for path in paths {
-                let settings = bus.settings(path.as_str()).await?;
+                let Some(settings) = bus.settings_if_present(&path).await? else {
+                    continue;
+                };
                 if field(&settings, "connection", "uuid") == Some(&owned.uuid) {
                     profile_present = true;
                 }
             }
             if !profile_present
-                && self
-                    .platform
-                    .identity(&bus, &owned.interface)
-                    .await?
-                    .is_none()
+                && (owned.dedicated
+                    || self
+                        .platform
+                        .identity(&bus, &owned.interface)
+                        .await?
+                        .is_none())
             {
                 self.journal.lock().await.clear()?;
                 bus.close().await;
@@ -767,34 +846,63 @@ impl Backend {
         }
         self.recover().await
     }
-    async fn activate(&self, session: &mut Session, config: &Config) -> Result<()> {
-        let bus = session.bus.as_ref().unwrap();
-        let (fresh, snapshot) = upstream(bus, &self.platform, &config["WIFI_IFACE"]).await?;
-        let plan = snapshot.preflight(config)?;
-        if fresh != session.baseline {
-            return Err("Upstream changed before activation");
-        }
+    async fn check_parent(&self, bus: &Bus, config: &Config, phy: u32) -> Result<()> {
         let all = self.platform.interfaces(bus).await?;
-        if !all.iter().any(|i| {
-            i.name == config["WIFI_IFACE"] && i.phy == fresh.identity.phy && i.kind == "managed"
-        }) || all.iter().any(|i| {
-            i.phy == fresh.identity.phy
-                && i.name != config["WIFI_IFACE"]
-                && !["P2P-device", "monitor", "AP/VLAN"].contains(&i.kind.as_str())
-        }) {
+        if !all
+            .iter()
+            .any(|i| i.name == config["WIFI_IFACE"] && i.phy == phy && i.kind == "managed")
+            || all.iter().any(|i| {
+                i.phy == phy
+                    && i.name != config["WIFI_IFACE"]
+                    && !["P2P-device", "monitor", "AP/VLAN"].contains(&i.kind.as_str())
+            })
+        {
             return Err("Another AP or client occupies the selected PHY");
         }
-        if self
-            .platform
-            .identity(bus, &session.owned.interface)
-            .await?
-            .is_some()
+        if relayforge_core::config::separate_wifi(config) {
+            let device = bus.device(&config["WIFI_IFACE"]).await?;
+            let state: u32 = bus.property(device.as_str(), DEVICE, "State").await?;
+            let caps: u32 = bus
+                .property(
+                    device.as_str(),
+                    "org.freedesktop.NetworkManager.Device.Wireless",
+                    "WirelessCapabilities",
+                )
+                .await?;
+            let upstream = self
+                .platform
+                .identity(bus, &config["INTERNET_IFACE"])
+                .await?
+                .ok_or("Internet adapter disappeared")?;
+            if state != 30 || caps & AP_CAPABILITY == 0 || upstream.phy == phy {
+                return Err(
+                    "Separate hotspot adapter must be idle, AP-capable and on a different radio",
+                );
+            }
+        }
+        Ok(())
+    }
+    async fn activate(&self, session: &mut Session, config: &Config) -> Result<()> {
+        let bus = session.bus.as_ref().unwrap();
+        self.ensure_upstream(session).await?;
+        let snapshot = self.platform.inspect(bus, &config["WIFI_IFACE"]).await?;
+        let plan = snapshot.preflight(config)?;
+        self.check_parent(bus, config, snapshot.phy).await?;
+        if !session.owned.dedicated
+            && self
+                .platform
+                .identity(bus, &session.owned.interface)
+                .await?
+                .is_some()
         {
             return Err("Proposed owned interface already exists");
         }
         self.platform.check_subnet(bus, &config["GATEWAY"]).await?;
         self.journal.lock().await.write(&session.owned)?;
-        let device = if session.owned.helper {
+        let device = if session.owned.dedicated {
+            self.platform.check_identity(bus, &session.owned).await?;
+            bus.device(&session.owned.interface).await?
+        } else if session.owned.helper {
             self.platform.create(bus, &session.owned).await?;
             let identity = self
                 .platform
@@ -860,8 +968,18 @@ impl Backend {
         }) {
             return Err("Another AP or client appeared before activation");
         }
-        if session.owned.helper {
+        if session.owned.helper || session.owned.dedicated {
             self.platform.check_identity(bus, &session.owned).await?;
+        }
+        if relayforge_core::config::separate_wifi(config) {
+            let parent = bus.device(&config["WIFI_IFACE"]).await?;
+            if bus
+                .property::<u32>(parent.as_str(), DEVICE, "State")
+                .await?
+                != 30
+            {
+                return Err("Hotspot adapter connected elsewhere before activation");
+            }
         }
         self.platform.check_subnet(bus, &config["GATEWAY"]).await?;
         let options = HashMap::from([
@@ -913,7 +1031,7 @@ impl Backend {
             sleep(Duration::from_millis(100)).await;
         }
         self.platform
-            .verify_ap(bus, &session.owned, session.baseline.frequency)
+            .verify_ap(bus, &session.owned, session.ap_frequency)
             .await?;
         let identity = self
             .platform
@@ -921,13 +1039,13 @@ impl Backend {
             .await?
             .ok_or("Active AP interface disappeared")?;
         if identity.phy != session.owned.phy
-            || session.owned.helper
+            || (session.owned.helper || session.owned.dedicated)
                 && (identity.mac != session.owned.mac
                     || Some(identity.ifindex) != session.owned.ifindex)
         {
             return Err("Active AP identity changed");
         }
-        if !session.owned.helper {
+        if !session.owned.helper && !session.owned.dedicated {
             session.owned.mac = identity.mac;
             session.owned.ifindex = Some(identity.ifindex);
             self.journal.lock().await.write(&session.owned)?;
@@ -943,7 +1061,8 @@ impl Backend {
                 .as_ref()
                 .ok_or("NetworkManager session disconnected")?,
             &self.platform,
-            &session.owned.parent,
+            &session.upstream_iface,
+            session.upstream_iface == session.owned.parent,
         )
         .await?;
         if observed != session.baseline {
@@ -976,18 +1095,50 @@ impl Backend {
         }
         let prepared = async {
             let bus = Bus::open(self.platform.fixture).await?;
-            let (baseline, snapshot) =
-                upstream(&bus, &self.platform, &config["WIFI_IFACE"]).await?;
-            snapshot.preflight(config)?;
+            let concurrent = !relayforge_core::config::separate_wifi(config);
+            let upstream_iface = if concurrent {
+                &config["WIFI_IFACE"]
+            } else {
+                &config["INTERNET_IFACE"]
+            };
+            let (baseline, upstream_snapshot) =
+                upstream(&bus, &self.platform, upstream_iface, concurrent).await?;
+            let snapshot = if concurrent {
+                upstream_snapshot
+            } else {
+                self.platform.inspect(&bus, &config["WIFI_IFACE"]).await?
+            };
+            let plan = snapshot.preflight(config)?;
+            self.check_parent(&bus, config, snapshot.phy).await?;
+            let channel = plan.channel.ok_or("Missing hotspot channel")?;
+            let ap_frequency = snapshot.capabilities.ap_channels[&plan.band]
+                .iter()
+                .find(|entry| entry.channel == channel)
+                .ok_or("Hotspot channel disappeared")?
+                .frequency;
             if expected.is_some_and(|expected| *expected != baseline) {
                 return Err("Original upstream changed before resume");
             }
             let caps: Vec<u32> = bus.property(ROOT, NM, "Capabilities").await?;
-            let owned = Owned::new(
-                &config["WIFI_IFACE"],
-                baseline.identity.phy,
-                !caps.contains(&NATIVE_RELAY_CAPABILITY),
-            )?;
+            let owned = if concurrent {
+                Owned::new(
+                    &config["WIFI_IFACE"],
+                    snapshot.phy,
+                    !caps.contains(&NATIVE_RELAY_CAPABILITY),
+                )?
+            } else {
+                let identity = self
+                    .platform
+                    .identity(&bus, &config["WIFI_IFACE"])
+                    .await?
+                    .ok_or("Hotspot adapter disappeared")?;
+                Owned::dedicated(
+                    &config["WIFI_IFACE"],
+                    snapshot.phy,
+                    identity.mac,
+                    identity.ifindex,
+                )?
+            };
             let status = Status {
                 backend: "networkmanager".into(),
                 state: "connecting".into(),
@@ -995,13 +1146,15 @@ impl Backend {
                 iface: owned.interface.clone(),
                 phy_iface: owned.parent.clone(),
                 ssid: config["SSID"].clone(),
-                band: snapshot.capabilities.current_sta_band.clone(),
+                band: plan.band,
                 ..Status::default()
             };
             Ok::<_, &'static str>(Session {
                 bus: Some(bus),
                 owned,
                 baseline,
+                upstream_iface: upstream_iface.clone(),
+                ap_frequency,
                 status,
                 active: None,
                 clients: json!([]),
@@ -1079,7 +1232,7 @@ impl Backend {
                 return Err("Sharing was disconnected; explicit Start is required");
             }
             self.platform
-                .verify_ap(bus, &session.owned, session.baseline.frequency)
+                .verify_ap(bus, &session.owned, session.ap_frequency)
                 .await?;
             self.platform.clients(bus, &session.owned).await
         };

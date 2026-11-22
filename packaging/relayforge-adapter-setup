@@ -1,0 +1,10 @@
+#!/usr/bin/python3 -I
+"""Fixed, isolated entry point for one authorized adapter-switch transaction."""
+import sys
+
+# -I excludes the caller's working directory, PYTHONPATH and user site packages.
+# This directory and its modules are installed as root-owned package files.
+sys.path.insert(0, '/usr/lib/relayforge/settings')
+from adapter_setup import privileged_main
+
+raise SystemExit(privileged_main())
