@@ -1,7 +1,6 @@
 #!/bin/sh
-# Reload systemd, preserve administrator enablement choices, and restart only
-# an already running service on upgrade. Load the MAC profile in complain mode
-# until enforcement is validated.
+# Reload systemd and restart every valid RelayForge service that was already
+# running. Load the MAC profile in complain mode until enforcement is validated.
 set -e
 
 if [ "$1" = "configure" ] || [ "$1" = "abort-upgrade" ] \
@@ -14,17 +13,44 @@ if [ "$1" = "configure" ] || [ "$1" = "abort-upgrade" ] \
     fi
 
     if [ -d /run/systemd/system ]; then
-        systemctl --system daemon-reload >/dev/null 2>&1 || true
-        # On upgrade, pick up a new binary only when the service was already running.
-        for unit in relayforge-native.service relayforge-create-ap.service; do
-            if [ -n "$2" ] && systemctl is-active --quiet "$unit"; then
-                if command -v deb-systemd-invoke >/dev/null 2>&1; then
-                    deb-systemd-invoke restart "$unit" >/dev/null 2>&1 || true
-                else
-                    systemctl restart "$unit" >/dev/null 2>&1 || true
+        if [ "$1" = configure ]; then
+            running_units=
+            for unit in relayforge-native.service relayforge-create-ap.service; do
+                if systemctl is-active --quiet "$unit"; then
+                    fragment=$(systemctl show --property=FragmentPath --value "$unit" 2>/dev/null || true)
+                    load_state=$(systemctl show --property=LoadState --value "$unit" 2>/dev/null || true)
+                    if [ "$load_state" = not-found ] \
+                        || { [ -n "$fragment" ] && [ ! -e "$fragment" ]; }; then
+                        if command -v deb-systemd-invoke >/dev/null 2>&1; then
+                            deb-systemd-invoke stop "$unit" >/dev/null 2>&1 || true
+                        else
+                            systemctl stop "$unit" >/dev/null 2>&1 || true
+                        fi
+                        if systemctl is-active --quiet "$unit"; then
+                            echo "RelayForge: could not stop obsolete $unit" >&2
+                        fi
+                    else
+                        running_units="$running_units $unit"
+                    fi
                 fi
+            done
+        fi
+        systemctl --system daemon-reload >/dev/null 2>&1 \
+            || echo "RelayForge: could not reload systemd units" >&2
+        # Reconfiguration must load the current code even without a version
+        # argument. try-restart preserves services that were not running.
+        if [ "$1" = configure ] && [ -n "$running_units" ]; then
+            set --
+            for unit in $running_units; do
+                if [ "$(systemctl show --property=LoadState --value "$unit" 2>/dev/null || true)" = loaded ]; then
+                    set -- "$@" "$unit"
+                fi
+            done
+            if [ "$#" -gt 0 ]; then
+                systemctl --system try-restart "$@" >/dev/null 2>&1 \
+                    || echo "RelayForge: could not reload running services" >&2
             fi
-        done
+        fi
     fi
 
     # MAC: ship in complain mode so a too-strict profile cannot break the service
