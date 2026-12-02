@@ -1211,7 +1211,12 @@ impl Backend {
             return Some((session.status.clone(), json!([])));
         }
         let inspect = async {
-            self.ensure_upstream(session).await?;
+            // A dedicated AP has its own radio/channel. Upstream roaming or
+            // disconnection only interrupts Internet access, not the hotspot.
+            // Concurrent APs still depend on the station's original channel.
+            if !session.owned.dedicated {
+                self.ensure_upstream(session).await?;
+            }
             let bus = session
                 .bus
                 .as_ref()

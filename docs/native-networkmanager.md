@@ -197,7 +197,12 @@ preserves the previous behavior of existing configurations, where
 `INTERNET_IFACE` did not select NetworkManager's upstream radio. The dedicated
 hotspot uses the existing physical interface, without requiring virtual-interface
 creation or AP+STA concurrency. Radio permissions, AP channels, device identities
-and upstream association are rechecked during startup and monitoring. Shared IPv4
+and upstream association are checked during startup. Monitoring continues to
+verify the hotspot connection, radio permissions, channel and device identity.
+After startup, losing or changing the Internet adapter's connection leaves the
+dedicated hotspot running; Internet access follows the host's routing when it
+returns. Single-radio concurrent hotspots still require the original upstream
+association and channel. Shared IPv4
 continues to follow the host's default routing, including existing VPN policy.
 The existing band, channel, hotspot name and password settings are preserved.
 Stop and recovery delete only the marked hotspot profile, preserving both

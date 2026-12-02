@@ -130,11 +130,33 @@ class NativeNetworkManagerTests(unittest.TestCase):
                 self.assertEqual(context.events('interface-created'), [])
                 self.assertEqual(context.events('activation-request'), [])
 
-    def test_separate_internet_loss_cleans_only_owned_hotspot(self):
+    def test_separate_hotspot_survives_upstream_loss_roaming_and_reconnection(self):
         with bench(separate=True) as (context, _), context.service() as (bus, _):
             self.assertTrue(decode_reply('Start', call(bus, 'Start'))['success'])
-            context.update(upstream_missing=True)
-            wait_for(lambda: not decode_reply('GetStatus', call(bus, 'GetStatus'))['active'], seconds=10)
+            for options in (dict(upstream_missing=True, client=True),
+                            dict(upstream_missing=False, roamed=True, client=False),
+                            dict(upstream_changed=True, client=True)):
+                context.update(**options)
+                # A new client count proves monitoring completed after the
+                # upstream change; an immediate status read could be stale.
+                wait_for(lambda: decode_reply('GetStatus', call(bus, 'GetStatus'))['client_count']
+                         == int(options['client']), seconds=10)
+                status = decode_reply('GetStatus', call(bus, 'GetStatus'))
+                self.assertTrue(status['active'], status)
+                self.assertTrue(status['desired_active'], status)
+                self.assertEqual(status['state'], 'active')
+                self.assertTrue((context.state/'networkmanager.json').exists())
+                self.assertEqual(context.events('profile-deleted'), [])
+            self.assertEqual(len(context.events('activation-request')), 1)
+            self.assertEqual(context.trace()['parent_writes'], 0)
+            self.assertTrue(decode_reply('Stop', call(bus, 'Stop')))
+            context.assert_clean(self)
+
+    def test_separate_hotspot_still_stops_when_its_own_channel_is_invalid(self):
+        with bench(separate=True) as (context, _), context.service() as (bus, _):
+            self.assertTrue(decode_reply('Start', call(bus, 'Start'))['success'])
+            context.update(bad_ap=True)
+            wait_for(lambda: decode_reply('GetStatus', call(bus, 'GetStatus'))['state'] == 'failed')
             context.assert_clean(self)
 
     def test_capabilities_explain_native_option_restrictions_without_activation(self):
