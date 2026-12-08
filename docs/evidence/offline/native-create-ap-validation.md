@@ -71,7 +71,7 @@ selection of owned recovery work. The unmodified Bash networking engine and its
 internal Python snapshot/recovery helper remain dependencies. Native create_ap
 is opt-in with BACKEND=create_ap; band switching, bridge mode, COUNTRY overrides,
 automatic resume and the Python supervisor's additional firewalld workaround
-remain outside this path. See [the operational guide](native-create-ap.md).
+remain outside this path. See [the operational guide](../../native-create-ap.md).
 
 These results do not establish physical AP activation, real driver behavior,
 DHCP/DNS/NAT connectivity, Polkit-agent interaction, suspend/resume, installation

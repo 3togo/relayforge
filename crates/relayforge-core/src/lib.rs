@@ -1,64 +1,16 @@
 //! Desktop-independent lifecycle and compatibility protocol. No I/O or credentials in state.
 pub mod ap_policy;
 pub mod config;
+pub mod contract;
 pub mod radio;
 pub mod subnet;
 
+pub use contract::{
+    Method, BUS_NAME, CONTROL_ACTION, INTERFACE_NAME, MANAGE_ACTION, MAX_MESSAGE, OBJECT_PATH,
+};
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-pub const BUS_NAME: &str = "io.github.erhanzeyrek.WifiHotspot";
-pub const OBJECT_PATH: &str = "/io/github/erhanzeyrek/WifiHotspot";
-pub const CONTROL_ACTION: &str = "io.github.erhanzeyrek.WifiHotspot.control";
-pub const MANAGE_ACTION: &str = "io.github.erhanzeyrek.WifiHotspot.manage";
-/// Reading or rewriting the stored configuration, which holds the password.
-/// Kept separate from routine operation so a process in the desktop session
-/// cannot read the secret silently, while Start/Stop stay prompt-free.
-pub const CREDENTIALS_ACTION: &str = "io.github.erhanzeyrek.WifiHotspot.credentials";
-pub const MAX_MESSAGE: usize = 1024 * 1024;
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Method {
-    Start,
-    Stop,
-    GetStatus,
-    GetClients,
-    GetConfig,
-    SetConfig,
-    GetInterfaces,
-    GetCapabilities,
-    SwitchBandAndReconnect,
-    PrepareFirewall,
-}
-
-impl Method {
-    /// The Polkit action required to call this method, if any.
-    pub fn action(self) -> Option<&'static str> {
-        match self {
-            Self::GetConfig | Self::SetConfig => Some(MANAGE_ACTION),
-            Self::Start | Self::Stop => Some(CONTROL_ACTION),
-            Self::SwitchBandAndReconnect | Self::PrepareFirewall => Some(MANAGE_ACTION),
-            Self::GetStatus | Self::GetClients | Self::GetInterfaces | Self::GetCapabilities => None,
-        }
-    }
-    pub fn protected(self) -> bool {
-        self.action().is_some()
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Start => "Start",
-            Self::Stop => "Stop",
-            Self::GetStatus => "GetStatus",
-            Self::GetClients => "GetClients",
-            Self::GetConfig => "GetConfig",
-            Self::SetConfig => "SetConfig",
-            Self::GetInterfaces => "GetInterfaces",
-            Self::GetCapabilities => "GetCapabilities",
-            Self::SwitchBandAndReconnect => "SwitchBandAndReconnect",
-            Self::PrepareFirewall => "PrepareFirewall",
-        }
-    }
-}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 pub struct Status {
@@ -300,10 +252,7 @@ mod tests {
         for method in [Method::GetConfig, Method::SetConfig] {
             assert_eq!(method.action(), Some(MANAGE_ACTION), "{method:?}");
         }
-        for method in [
-            Method::SwitchBandAndReconnect,
-            Method::PrepareFirewall,
-        ] {
+        for method in [Method::SwitchBandAndReconnect, Method::PrepareFirewall] {
             assert_eq!(method.action(), Some(MANAGE_ACTION), "{method:?}");
         }
         for method in [Method::Start, Method::Stop] {

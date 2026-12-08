@@ -50,10 +50,7 @@ fn neighbor_states(value: &Json) -> Vec<String> {
             .filter_map(Json::as_str)
             .map(str::to_uppercase)
             .collect(),
-        Some(Json::String(text)) => text
-            .split_whitespace()
-            .map(str::to_uppercase)
-            .collect(),
+        Some(Json::String(text)) => text.split_whitespace().map(str::to_uppercase).collect(),
         _ => Vec::new(),
     }
 }
@@ -238,7 +235,10 @@ impl Bus {
         .to_string();
         Ok(Self { connection, owner })
     }
-    pub(crate) async fn call<R: DeserializeOwned + Type, B: Serialize + zbus::zvariant::DynamicType>(
+    pub(crate) async fn call<
+        R: DeserializeOwned + Type,
+        B: Serialize + zbus::zvariant::DynamicType,
+    >(
         &self,
         path: &str,
         interface: &str,

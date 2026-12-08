@@ -50,8 +50,16 @@ const context = {
     Main: {notify() {}}, MessageTray: {}, Extension: class {}, _: text => text,
     console: {warn() {}, error() {}},
 };
-const source = readFileSync(new URL('../../desktop/extension.js', import.meta.url), 'utf8')
-    .replace(/^import .*;\n/gm, '').replace('export default class', 'class');
+const extensionSource = readFileSync(new URL('../../desktop/extension.js', import.meta.url), 'utf8');
+const contract = JSON.parse(readFileSync(new URL('../../crates/relayforge-core/dbus-contract.json', import.meta.url), 'utf8'));
+assert.ok(extensionSource.includes(`const BUS_NAME = '${contract.bus_name}';`));
+assert.ok(extensionSource.includes(`const OBJECT_PATH = '${contract.object_path}';`));
+assert.ok(extensionSource.includes(`const INTERFACE_NAME = '${contract.interface_name}';`));
+assert.deepEqual([...extensionSource.matchAll(/<method name="([^"]+)"/g)].map(match => match[1]),
+                 contract.methods.map(method => method.name));
+assert.deepEqual([...extensionSource.matchAll(/<signal name="([^"]+)"/g)].map(match => match[1]),
+                 contract.signals.map(signal => signal.name));
+const source = extensionSource.replace(/^import .*;\n/gm, '').replace('export default class', 'class');
 vm.runInNewContext(`${source}\nglobalThis.classes = {HotspotTray, HotspotToggle};`, context);
 const extension = {};
 extension.tray = new context.classes.HotspotTray(extension);

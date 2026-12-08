@@ -68,7 +68,7 @@ No service was installed, loaded, enabled or restarted.
 Rust now owns AP link/type/address setup, teardown and forwarding leases. Bash
 still allocates/creates interfaces, handles NetworkManager unmanaged metadata,
 configures/launches daemons and loads optional modules. Existing desktop controls
-retain their contract. See [network transaction details](native-network-state.md).
+retain their contract. See [network transaction details](../../native-create-ap-runtime.md).
 
 Physical driver behavior, live sysctl semantics, DHCP/DNS/NAT connectivity and
 deployed upgrade/rollback remain untested. Global `ip_forward` changes can reset

@@ -6,7 +6,7 @@ KVM guest with GNOME Shell 51. Installation, idle upgrade, rollback, backend
 replacement, authorization, desktop startup and removal were exercised with
 actual release packages. The guest had no wireless radios; no hotspot was started.
 
-This qualification updates the older [task 18 evidence](native-system-integration-validation.md).
+This qualification updates the older [task 18 evidence](../system/native-system-integration-validation.md).
 Exact package hashes, source identities, tool versions and check names are in the
 [machine-readable receipt](merged-system-qualification-20261031.json).
 

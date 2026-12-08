@@ -1,10 +1,10 @@
 # Native driver and security audit — 2026-10-23
 
-Task 15 audits the pinned Wi-Fi Relay source at
+This document audits the pinned Wi-Fi Relay source at
 `12f9f78e2cf4e9f41abacf94fbf5f5524bf47814`, especially
-`vendor/wifi-relay/daemon/create_ap`. This is a contract audit, not adapter
-certification. Task 16 enables only paths with an implemented native contract;
-unknown vendor hostapd interfaces remain refused.
+`vendor/wifi-relay/daemon/create_ap`. It is a contract audit, not adapter
+certification. RelayForge enables only paths with an implemented native
+contract; unknown vendor hostapd interfaces remain refused.
 
 | Reference branch | Native decision and evidence |
 | --- | --- |
@@ -16,9 +16,9 @@ unknown vendor hostapd interfaces remain refused.
 | `WPA_VERSION=3` (1826–1837) | Retain WPA2/WPA3 transition behavior: PSK plus SAE and optional PMF. Capabilities and Settings explicitly identify allowed WPA2 clients. This setting does not request WPA3-only mode. |
 | Raw PSK with transition mode | Refuse before helper launch and frozen runtime setup: it supplies no SAE password. No fallback to WPA2 or reinterpretation of a PSK as a new password. The schema still reads old settings for diagnosis/editing and ownership-based cleanup. |
 | NetworkManager native backend | Retains its existing WPA2/shared-profile contract and refuses unsupported security/radio overrides. It does not consume a hostapd vendor-driver choice. NM-owned/helper-owned child ownership and observed concurrency remain separate provider contracts requiring hardware qualification. |
-| Regulatory/MAC overrides, PPTP modules, global firewall workarounds | Retain task 17's explicit provisioning boundary. No implicit country, parent-MAC, module or global firewall changes. |
+| Regulatory/MAC overrides, PPTP modules, global firewall workarounds | Retain the explicit administrator provisioning boundary. No implicit country, parent-MAC, module or global firewall changes. |
 
-The shared policy is in `relayforge-core/src/ap_policy.rs`. GetCapabilities and
+The shared policy is in `crates/relayforge-core/src/ap_policy.rs`. GetCapabilities and
 Start apply it before helper launch. The runtime repeats it before radio-baseline
 creation, rendering and final daemon exec. The baseline binds module, parent,
 PHY, configuration and upstream association. Observed driver changes invalidate
@@ -47,4 +47,5 @@ software paths, early errors, transition-mode presentation and credential handli
 have fixture coverage. Vendor-driver enablement, actual SAE negotiation,
 per-driver traffic/cancellation/recovery, regulatory policy and global firewall
 integration remain open. Software fixtures do not replace representative driver
-captures or a dedicated radio bench. See `native-driver-security-validation.md`.
+captures or a dedicated radio bench. See the
+[driver/security report](evidence/offline/native-driver-security-validation.md).

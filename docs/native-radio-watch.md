@@ -6,7 +6,7 @@ longer carry traffic, yet a status snapshot would still report it as active.
 
 The pinned Python engine handled this twice — a `PropertiesChanged` subscription
 and a 2 s `nmcli radio wifi` poll — and stopped the hotspot when the radio went
-away. `crates/relayforge-service/src/radio_watch.rs` restores that behaviour for
+away. `crates/relayforge-service/src/service/radio_watch.rs` restores that behaviour for
 the native modes.
 
 ## Behaviour
@@ -34,5 +34,7 @@ there.
   ownership and cleanup rules as any other stop.
 - If NetworkManager is absent the subscription waits for its owner to appear;
   subscription failures are retried.
-- Simulated coverage lives in `tests/test_radio_watch.py`. No physical radio,
-  kill switch or adapter was exercised.
+- Simulated coverage lives in `tests/test_radio_watch.py`. See the
+  [offline validation runbook](validation/offline.md) and dated
+  [radio-watch evidence](evidence/offline/native-radio-validation.md).
+  Physical kill-switch qualification remains separate.

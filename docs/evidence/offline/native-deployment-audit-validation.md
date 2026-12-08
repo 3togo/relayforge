@@ -99,4 +99,4 @@ connected, the original installed daemon retaining its process, and the original
 project checkout clean. Real UID-0 installation, other group IDs, bind/multi-mount layouts,
 extended metadata, signatures/packages, live service handover, boot readiness and
 cross-version configuration/state migrations remain controlled deployment gates.
-See [native deployment](native-deployment.md) for the operational boundary.
+See [native deployment](../../native-deployment.md) for the operational boundary.

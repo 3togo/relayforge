@@ -1,7 +1,7 @@
 # First Rust service milestone: validation
 
 For the later installed-system and physical Wi-Fi/suspend results, see
-[qualification of 9526f6d](qualification-9526f6d-20261107.md). The milestone
+[qualification of 9526f6d](../qualification/qualification-9526f6d-20261107.md). The milestone
 results below retain their original source identity and scope.
 
 Validated on 21 October 2026 against source commit
@@ -62,4 +62,4 @@ adapter, real privileged authentication, GTK rendering, GNOME Shell loading,
 hardware networking, crash recovery of actual interfaces/firewall rules, or
 device suspend behavior. No service was installed and no physical network was
 modified. The backend migration and deployment gates remain in
-[architecture.md](architecture.md).
+[architecture.md](../../architecture.md).

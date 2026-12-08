@@ -76,7 +76,7 @@ sysctl access or direct iptables command. Rust now owns interface creation,
 NetworkManager release/restoration, AP setup/teardown, forwarding and firewall
 transactions. Bash still parses options, configures/launches daemons and loads
 optional modules. Rust still uses bounded iw/ip utilities for kernel operations.
-See [device ownership details](native-device-ownership.md) for protocol and API
+See [device ownership details](../../native-create-ap-runtime.md) for protocol and API
 compatibility boundaries, including the nonpersistent Managed property.
 
 These checks do not establish physical driver/udev behavior, actual

@@ -55,7 +55,7 @@ The native adapter now contains 21 Rust runtime calls. Bash retains option
 parsing, config loading, instance locking/markers, lifecycle dispatch and
 filesystem housekeeping. Radio/driver/channel policy is Rust-owned; optional
 PPTP module loading is removed rather than replaced. See
-[startup radio policy](native-startup-radio.md) for supported behavior.
+[startup radio policy](../../native-create-ap-runtime.md) for supported behavior.
 
 These offline tests do not validate actual drivers, hostapd sockets, dnsmasq
 privilege dropping, mandatory access-control policy, DHCP/DNS/NAT connectivity

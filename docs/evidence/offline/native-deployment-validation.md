@@ -67,7 +67,7 @@ restarted. No bus policy was reloaded, hotspot activated, or machine suspended.
 Read-only local audits showed Wi-Fi connected, the original installed daemon
 retaining its process, and the original project checkout clean.
 
-See [native deployment](native-deployment.md) for commands, recovery direction and
+See [native deployment](../../native-deployment.md) for commands, recovery direction and
 ownership boundaries. The engine refuses the live root and never contacts a
 service manager or D-Bus. Configuration remains outside payload snapshots.
 Receipts remain bound to their original image directory identity; administrative

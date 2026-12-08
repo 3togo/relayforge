@@ -7,7 +7,8 @@ package includes incoming maintainer hooks and requires separate OS qualificatio
 This batch implements desktop feedback, optional controls, migration, integration
 source retention/build tooling, packaging metadata, source export and repeatable
 offline validation. It does **not** establish complete backend or hardware parity.
-Open work and acceptance criteria remain in `feature-parity-plan.md`.
+Open work and acceptance criteria remain in the historical
+[feature parity plan](../legacy/feature-parity-plan.md).
 
 ## Source provenance
 

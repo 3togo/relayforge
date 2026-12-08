@@ -437,7 +437,13 @@ async fn continue_handover(
         )?;
         evidence(root)?;
         if matches!(record.phase, Phase::Starting | Phase::Stopping) {
-            manager.drain(&record.transaction, root.uid, record.phase == Phase::Starting).await?;
+            manager
+                .drain(
+                    &record.transaction,
+                    root.uid,
+                    record.phase == Phase::Starting,
+                )
+                .await?;
         }
         // A restarted/new service is also required to enter maintenance before stop.
         manager.quiesce(&record.transaction, root.uid).await?;

@@ -118,10 +118,7 @@ impl Manager {
         }
         let mut names = std::collections::BTreeSet::new();
         for row in &rows {
-            if !UNITS.contains(&row.0.as_str())
-                || !names.insert(&row.0)
-                || !row.5.is_empty()
-            {
+            if !UNITS.contains(&row.0.as_str()) || !names.insert(&row.0) || !row.5.is_empty() {
                 return Err("Service jobs, aliases or transitional states block handover");
             }
         }
@@ -129,7 +126,10 @@ impl Manager {
     }
     async fn rows(&self) -> Result<Vec<Row>> {
         let rows = self.raw_rows().await?;
-        if rows.iter().any(|r| r.7 != 0 || !matches!(r.3.as_str(), "active" | "inactive" | "failed")) {
+        if rows
+            .iter()
+            .any(|r| r.7 != 0 || !matches!(r.3.as_str(), "active" | "inactive" | "failed"))
+        {
             return Err("Service jobs or transitional states block handover");
         }
         Ok(rows)
@@ -216,7 +216,8 @@ impl Manager {
                 return Err("Active service does not match installed native snapshot");
             }
             self.definition(&active).await?;
-            let owner = self.verify_process(&active, before.files[SERVICE].as_ref().unwrap(), uid)
+            let owner = self
+                .verify_process(&active, before.files[SERVICE].as_ref().unwrap(), uid)
                 .await?;
             self.idle(&owner).await?;
             if self.maintenance_state().await? {
@@ -250,13 +251,7 @@ impl Manager {
         if self.owner().await?.as_deref() != Some(owner) {
             return Err("Verified service owner changed before maintenance");
         }
-        let proxy = bounded(Proxy::new(
-            &self.connection,
-            owner,
-            GATE_PATH,
-            GATE,
-        ))
-        .await?;
+        let proxy = bounded(Proxy::new(&self.connection, owner, GATE_PATH, GATE)).await?;
         let (): () = bounded(proxy.call("SetMaintenance", &(enabled,))).await?;
         if self.owner().await?.as_deref() != Some(owner) {
             return Err("Service owner changed during maintenance");
@@ -264,14 +259,10 @@ impl Manager {
         Ok(())
     }
     async fn idle(&self, owner: &str) -> Result<()> {
-        if self.owner().await?.as_deref() != Some(owner) { return Err("Verified service owner changed before status"); }
-        let proxy = bounded(Proxy::new(
-            &self.connection,
-            owner,
-            OBJECT_PATH,
-            BUS_NAME,
-        ))
-        .await?;
+        if self.owner().await?.as_deref() != Some(owner) {
+            return Err("Verified service owner changed before status");
+        }
+        let proxy = bounded(Proxy::new(&self.connection, owner, OBJECT_PATH, BUS_NAME)).await?;
         let text: String = bounded(proxy.call("GetStatus", &())).await?;
         if text.len() > 65536 {
             return Err("Service status exceeds deployment limit");
@@ -284,7 +275,9 @@ impl Manager {
         {
             return Err("Sharing must be idle before live handover");
         }
-        if self.owner().await?.as_deref() != Some(owner) { return Err("Service owner changed during status"); }
+        if self.owner().await?.as_deref() != Some(owner) {
+            return Err("Service owner changed during status");
+        }
         Ok(())
     }
     pub async fn quiesce(&self, state: &State, uid: u32) -> Result<()> {
@@ -296,14 +289,22 @@ impl Manager {
                 ) =>
             {
                 let mut recognized = None;
-                for snapshot in [&state.current, state.pending.as_ref().ok_or("Missing live target")?] {
+                for snapshot in [
+                    &state.current,
+                    state.pending.as_ref().ok_or("Missing live target")?,
+                ] {
                     if super::unit(&snapshot.files)? == Some(unit.as_str()) {
-                        if let Ok(owner) = self.verify_process(&unit, snapshot.files[SERVICE].as_ref().unwrap(), uid).await {
-                            recognized = Some(owner); break;
+                        if let Ok(owner) = self
+                            .verify_process(&unit, snapshot.files[SERVICE].as_ref().unwrap(), uid)
+                            .await
+                        {
+                            recognized = Some(owner);
+                            break;
                         }
                     }
                 }
-                let owner = recognized.ok_or("Unrecognized native service generation during recovery")?;
+                let owner =
+                    recognized.ok_or("Unrecognized native service generation during recovery")?;
                 self.maintenance(&owner, true).await?;
                 self.idle(&owner).await
             }

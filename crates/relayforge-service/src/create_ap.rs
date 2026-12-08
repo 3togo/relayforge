@@ -1000,14 +1000,8 @@ impl Backend {
             self.journal.lock().await.write(&owned)?;
             let log: Tail = Arc::new(std::sync::Mutex::new(Vec::new()));
             let output = vec![
-                tokio::spawn(capture(
-                    child.stdout.take().unwrap(),
-                    Arc::clone(&log),
-                )),
-                tokio::spawn(capture(
-                    child.stderr.take().unwrap(),
-                    Arc::clone(&log),
-                )),
+                tokio::spawn(capture(child.stdout.take().unwrap(), Arc::clone(&log))),
+                tokio::spawn(capture(child.stderr.take().unwrap(), Arc::clone(&log))),
             ];
             let status = Status {
                 backend: "create_ap".into(),
@@ -1156,7 +1150,8 @@ impl Backend {
 mod tests {
     use super::*;
 
-    const ARP: &str = "IP address       HW type     Flags       HW address            Mask     Device\n\
+    const ARP: &str =
+        "IP address       HW type     Flags       HW address            Mask     Device\n\
 192.168.12.23    0x1         0x2         aa:bb:cc:dd:ee:01     *        apfake0\n\
 192.168.12.24    0x1         0x0         00:00:00:00:00:00     *        apfake0\n\
 10.0.0.7         0x1         0x2         AA:BB:CC:DD:EE:02     *        eth0\n\
@@ -1193,6 +1188,9 @@ not-an-ip        0x1         0x2         aa:bb:cc:dd:ee:03     *        apfake0\
             addresses["aa:bb:cc:dd:ee:01"],
             ("192.168.12.10".to_owned(), "printer".to_owned())
         );
-        assert_eq!(addresses["aa:bb:cc:dd:ee:02"], ("10.0.0.7".to_owned(), String::new()));
+        assert_eq!(
+            addresses["aa:bb:cc:dd:ee:02"],
+            ("10.0.0.7".to_owned(), String::new())
+        );
     }
 }

@@ -154,4 +154,5 @@ No live service or distro authorization integration is established by these test
 Real root-owned installation, filesystem/mount layouts, extended metadata,
 service-manager/D-Bus reloads, desktop activation/authorization, boot readiness,
 physical networking and cross-version configuration/state migrations remain
-controlled deployment gates. No native service was installed on either active host.
+controlled deployment gates. These offline tests did not install a native service
+on an active host.

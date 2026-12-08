@@ -1,157 +1,177 @@
-# Rust service migration
+# RelayForge architecture
 
-## Current boundaries
+RelayForge keeps the Wi-Fi Relay desktop D-Bus identity while replacing its
+service implementation with a Rust core, a Rust system service and selectable
+native networking backends. The retained Python/GLib worker remains an explicit
+compatibility mode, not a hidden dependency of the native modes.
+
+## Component map
+
+| Component | Responsibility | Primary sources |
+| --- | --- | --- |
+| Domain and contract | Frozen D-Bus identity, configuration schema and validation, radio/subnet rules, shared lifecycle/status types | `crates/relayforge-core/src/` |
+| System service | D-Bus facade, Polkit authorization, request scheduling, cancellation, status/client publication, native configuration and inventory | `crates/relayforge-service/src/service.rs`, `service/dbus.rs`, `config_store.rs`, `inventory.rs` |
+| Compatibility worker | Newline-delimited JSON adapter around the pinned Wi-Fi Relay networking engine; no public D-Bus object | `compat/worker.py`, `vendor/wifi-relay/` |
+| Native NetworkManager backend | Rust-owned upstream/downstream coordination, journaled activation and recovery through NetworkManager and kernel interfaces | `networkmanager.rs`, `nm_journal.rs`, `band_switch.rs`, `service/radio_watch.rs` |
+| Native create_ap backend | Rust-owned AP instance, daemons, firewall/network transactions, radio/driver policy and recovery around `iw`, `ip`, `hostapd` and `dnsmasq` | `create_ap.rs`, `ap_runtime/`, `ap_firewall.rs`, `radio.rs` |
+| Desktop clients | Maintained GTK settings and tray clients, GNOME Shell extension and optional downstream integrations using the same contract | `desktop/`, `extension/`, `integration/` |
+| Installation and evidence | Debian assembly, systemd/Polkit payloads, deployment commands, reproducible checks and dated qualification reports | `packaging/`, `tools/`, `docs/validation/`, `docs/evidence/` |
+
+The core crate does not own D-Bus, GLib, process supervision or credential-file
+I/O. The service crate composes those effects around the core's validation and
+state model. Native backend selection is fixed by the service invocation and
+must match the `BACKEND` value in the configuration file.
+
+## Runtime request path
 
 ```text
-unchanged GTK / GNOME Shell / tray controls
-                  |
-     original system D-Bus contract
-                  |
-       Rust service + Polkit checks
-                  |
-   Rust lifecycle and protocol validation
-        |-- native configuration/store
-        |-- native sysfs inventory
-        |-- native radio parsing / startup preflight
-        |-- native NetworkManager controller --> NetworkManager / kernel
-        |-- Rust band switching --> NetworkManager / kernel
-        |-- Rust Wi-Fi radio watch --> NetworkManager / kernel
-        |-- Rust create_ap supervisor --> Rust instance / daemons / kernel
-        `-- compatibility JSON pipe --> pinned Python adapter
-                                           |
-                                create_ap / NetworkManager / kernel
+GTK settings / tray / GNOME Shell / other D-Bus clients
+                          |
+             frozen system D-Bus contract
+                          |
+            Rust service: authorize and schedule
+                          |
+       native configuration, inventory and capability handling
+                          |
+          +---------------+----------------+
+          |                                |
+ compatibility worker               native backend adapter
+          |                                |
+ pinned Python/GLib engine       NetworkManager or Rust create_ap runtime
+          |                                |
+       networking and kernel resources
 ```
 
-relayforge-core has no GLib, D-Bus, process or filesystem dependency. It validates
-the complete merged configuration schema, models explicit sharing intent, preserves Stop
-across delayed activation, rejects stale operation completions, and retains the
-last observed active state when cleanup is unknown. SSID/interface status data
-are separate from credential-bearing configuration. Native credential storage
-and atomic persistence live in the Rust service. The core's Unicode-16 character
-classification matches the pinned Python validator; persistence additionally
-requires explicit stored credentials.
+The D-Bus facade is implemented in
+[`service/dbus.rs`](../crates/relayforge-service/src/service/dbus.rs). Protected
+methods are authorized before dispatch. Status and client methods use cached
+snapshots so backend work does not block them. Operation replies and signals
+are validated by the shared core contract.
 
-relayforge-service owns the existing D-Bus name without replacement or queueing.
-It authorizes protected calls using the bus-assigned unique sender, passes that
-identity to Polkit as a system-bus-name subject and fails closed on errors. Config
-reads are authorized because they contain credentials; the shipped policy grants
-that authorization to the active local session without a prompt and denies every
-other caller (see [the policy decision](../packaging/io.github.erhanzeyrek.WifiHotspot.policy)).
-Status and clients use
-snapshots so backend work cannot block them. A bounded request budget reserves
-capacity for Stop. Configuration is never placed in process arguments or emitted
-in Rust diagnostics.
+## Frozen desktop contract
 
-GetConfig, SetConfig, GetInterfaces and GetCapabilities are entirely native. Rust forbids these
-requests at the worker boundary. Configuration writes use a transaction gate
-shared with Start/band changes, and an exclusive configuration lock; Start and
-Stop take shared configuration locks so Stop can cancel an in-flight startup.
-Backend changes require both idle Rust state and a fresh legacy ownership/status
-inspection in the backend operation queue. Status/client snapshots remain
-responsive while configuration I/O runs on Tokio's blocking pool.
+The canonical identity is
+`io.github.erhanzeyrek.WifiHotspot` at
+`/io/github/erhanzeyrek/WifiHotspot`. It contains ten methods and three signals.
+The Rust constants in
+[`contract.rs`](../crates/relayforge-core/src/contract.rs) generate
+[`dbus-contract.json`](../crates/relayforge-core/dbus-contract.json); a core test
+requires both representations to match. `tests/test_contract.py` additionally
+checks the Python clients, pinned daemon introspection, GNOME extension,
+optional C applet, Polkit policy and D-Bus activation files.
 
-Native radio inspection uses bounded read-only iw commands. Fresh Start requests
-pass native configuration/channel/concurrency checks before backend dispatch;
-Stop cancels pending inspection. [Rust band switching](native-band-switch.md)
-reconnects the upstream to a permitted channel without nmcli and without editing
-the saved profile; the [Wi-Fi radio watch](native-radio-watch.md) releases owned
-sharing when the kill switch is thrown. The backend still rechecks live state and owns
-profile validation, activation and recovery. See [native radio](native-radio.md).
-Native monitoring publishes `UserActionRequired({"type":"error"})` once per
-distinct backend failure, matching the pinned daemon's poll so the unchanged
-GNOME Shell client can notify the user; the message is the already-redacted
-status error and never includes credentials. Operations also broadcast their
-transitional `StatusChanged` (`connecting`/`stopping`) before the backend runs
-and refresh it after, exactly like the pinned dispatcher, so trays and settings
-windows update immediately instead of at the next poll.
+The public methods are `Start`, `Stop`, `GetStatus`, `GetClients`, `GetConfig`,
+`SetConfig`, `GetInterfaces`, `GetCapabilities`, `SwitchBandAndReconnect` and
+`PrepareFirewall`. Signals are `StatusChanged`, `ClientsChanged` and
+`UserActionRequired`. Existing desktop clients can therefore select a backend
+without changing the bus identity or reply envelope.
 
-compat/worker.py loads the pinned engine without registering a public D-Bus
-object. The parent is its sole client. The original GLib operation scheduler
-continues to serialize real backend work, with urgent Stop and suspend handling.
-Worker input/output is bounded, replies carry request IDs, and signals are
-validated before rebroadcast. Earlier signals are acknowledged before later
-operation replies to preserve stream order. EOF, malformed input and termination
-signals request backend cleanup. A broken transport produces an explicit failed
-state; it never proves that network resources have disappeared.
+## Authorization
 
-In compatibility mode both system-mode processes still run with privileges. Native
-NetworkManager mode has a single privileged Rust service; it does not spawn the
-Python worker. See [native mode](native-networkmanager.md) for lifecycle, journal,
-compatibility boundaries and staging. The native path still uses external iw/ip
-utilities and delegates shared networking to NetworkManager.
+Authorization uses the bus-assigned unique sender as a Polkit
+`system-bus-name` subject and fails closed on errors. The shipped
+[Polkit policy](../packaging/io.github.erhanzeyrek.WifiHotspot.policy) defines
+two actions:
 
-Compatibility mode retains Python, GLib, Bash, hostapd, dnsmasq and driver
-dependencies. Its adapter still owns actual network operations, ownership
-journals, recovery and automatic resume policy.
+- `.control`: `Start` and `Stop`. An active local session is allowed without a
+  prompt; inactive or non-local callers are denied.
+- `.manage`: `GetConfig`, `SetConfig`, `SwitchBandAndReconnect` and
+  `PrepareFirewall`. An active local session requires administrator
+  authentication, which Polkit may retain briefly. Inactive or non-local callers
+  are denied.
 
-## Next extraction steps
+`GetStatus`, `GetClients`, `GetInterfaces` and `GetCapabilities` are unprotected.
+Configuration reads require `.manage` because the reply contains credentials.
+Authorization behavior and the action-to-method mapping are covered by contract
+tests and live VM/system checks; interactive authentication remains distinct
+from noninteractive policy grants.
 
-1. Completed: merged configuration schema, atomic persistence, secure new-file
-   credential creation, unambiguous-adapter detection and the package-upgrade
-   interface repair, plus differential validation. Both destructive installer
-   hooks are now explicit commands instead of package scripts, so an upgrade never
-   rewrites a customized file on its own. Factory-password rotation of an exact
-   template is intentionally absent: system mode requires an explicit
-   PASSPHRASE. See [native configuration](native-configuration.md).
-2. Completed: native interface enumeration, radio capability parsing and initial
-   regulatory preflight. The pinned compatibility engine remains unchanged;
-   native mode does not import its developer probe.
-3. Completed for native mode: ownership intent journals, interface identity
-   checks, cancellation, crash cleanup and retry after uncertain cleanup. [Native suspend/resume](native-suspend.md) now retains a prior authorized request
-   through logind sleep; live sleep validation remains pending.
-4. Completed as an opt-in mode: native Rust NetworkManager control using volatile
-   profiles and client-bound activation. Both NM-owned child interfaces and
-   Rust-controlled iw helpers are covered by simulated fault tests. These tests
-   do not prove driver or NM extension compatibility on a physical machine.
-5. Completed as an opt-in mode: Rust create_ap process supervision, readiness,
-   client reports, cancellation and owned recovery. The Rust instance helper now
-   owns options, publication, locking, markers, signals and housekeeping;
-   snapshot/child recovery, firewall transactions,
-   AP creation/setup/teardown, NetworkManager managed-state handling, forwarding,
-   daemon rendering/launch/readiness and startup radio/driver policy are now Rust. See
-   [create_ap supervision](native-create-ap.md) and [native recovery](native-recovery.md).
-   Compatibility mode remains until
-   feature parity is demonstrated. See [firewall extraction](native-firewall.md);
-   daemon launch/configuration now use the [Rust runtime](native-daemons.md).
-6. A native service, bus activation and policy payload can now be staged for
-   review. Distribution packages, deployed upgrade/rollback validation and
-   additional service hardening remain pending. Physical DHCP, DNS, verified
-   HTTPS, cancellation, crashes, radio toggles, suspend and multiple-driver
-   activation checks remain deployment gates.
+## Runtime modes
 
-The milestone tests establish protocol/client and simulated lifecycle behavior.
-They do not transfer Wi-Fi Relay's release certification to RelayForge. The
-[physical radio report](physical-radio-validation.md) covers read-only adapter
-inspection. [Task 18](native-system-integration-validation.md) separately
-qualifies real systemd/D-Bus/Polkit and Shell 51 desktop loading in an isolated
-VM, including noninteractive tray control and explicitly unlocked credentials.
-No native hotspot, interactive Polkit authentication, firewall mutation or
-native AP interface creation has been physically validated. The laptop's existing Wi-Fi remains untouched by native activation.
+| Mode | Invocation/config | Networking owner | Defaults and opt-ins |
+| --- | --- | --- | --- |
+| Compatibility | Standard service with `BACKEND=create_ap` | Pinned Python/GLib engine through `compat/worker.py` | Retains historical backend behavior and dependencies; Rust owns configuration, inventory, contract and scheduling |
+| Native NetworkManager | `--native-networkmanager`, `BACKEND=networkmanager` | Rust controller coordinating NetworkManager | Preserves the saved upstream; explicit upstream band switching requires `--allow-band-switch` |
+| Native create_ap | `--native-create-ap`, `BACKEND=create_ap` | Rust AP/runtime controller around create_ap-style helpers | Preserves the upstream; existing-bridge attachment and upstream band switching require explicit opt-in flags |
 
-## Reference documentation
+The two native modes do not start the Python worker. Both publish native backend
+failures as a single redacted `UserActionRequired` message per distinct error,
+matching the retained clients' expectations. Transitional status changes are
+emitted before and after backend operations, and Stop has reserved capacity and
+a cancellation revision so it can supersede queued or running startup.
 
-- [zbus 4.4 API](https://docs.rs/zbus/4.4.0/zbus/): chosen for the available
-  dependency baseline; Cargo.lock pins the resolved dependency tree.
-- [NetworkManager D-Bus API](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.html):
-  AddAndActivateConnection2 supports volatile persistence and dbus-client lifetime.
-- [Polkit Authority interface](https://www.freedesktop.org/software/polkit/docs/latest/eggdbus-interface-org.freedesktop.PolicyKit1.Authority.html):
-  CheckAuthorization and system-bus-name subjects.
+### Compatibility mode
 
-Native create_ap [network transactions](native-network-state.md) now own AP
-link/type/address setup, teardown and shared forwarding sysctl restoration.
-[Rust device ownership](native-device-ownership.md) now handles interface creation
-and NetworkManager managed-state restoration. [Rust daemon supervision](native-daemons.md)
-now handles configuration, launch, readiness and private leases.
+[`Worker::spawn`](../crates/relayforge-service/src/backend.rs) launches the
+retained worker with isolated Python imports, bounded newline-delimited JSON
+frames and request IDs. The worker handles activation, deactivation, client
+observation, ownership recovery and suspend/resume behavior. Rust rejects
+configuration, interface-enumeration and capability requests at the worker
+boundary, so those methods cannot silently fall back to Python.
 
-The backend audit added a shared connected-subnet guard for both native modes
-and durable completion records for interrupted instance retirement. See
-[the audit findings](backend-audit.md) for fixes, retained compatibility paths
-and remaining hardware/deployment and feature-parity gates.
+### Native NetworkManager mode
 
-## Offline deployment
+The NetworkManager adapter owns coordination of the saved upstream and a
+downstream AP child, including journaled recovery after interrupted operations.
+It delegates shared network mutation to NetworkManager and inspects radio state
+through bounded native tooling. The normal path does not edit or reconnect the
+upstream. [Band switching](native-band-switch.md) is an experimental explicit
+operation, and the [radio watch](native-radio-watch.md) releases owned sharing
+when Wi-Fi is disabled.
 
-[Native deployment](native-deployment.md) now provides validated image installation,
-upgrade, journaled recovery and file rollback. [Live handover](native-live-deployment.md)
-now adds explicit idle-service maintenance, systemd exclusion, reload/startup
-verification and journaled recovery. Distribution integration, real host
-activation/authorization and physical upgrade/rollback remain gates.
+### Native create_ap mode
+
+The create_ap adapter owns an AP instance from radio/driver preflight through
+`hostapd` and `dnsmasq` readiness, client observation, network transactions and
+owned cleanup. [The runtime reference](native-create-ap-runtime.md) describes
+process identity, daemon supervision, leases, interface ownership, firewall
+transactions and recovery. Existing-bridge use is an explicit opt-in governed by
+the [bridge design](native-bridge-design.md); ordinary AP creation uses an owned
+virtual interface.
+
+## Configuration and shared state
+
+Rust validates complete merged configuration, including legacy keys and
+cross-field constraints. Partial updates preserve absent credentials and
+options. The store treats files as literal `KEY=value` data, splits only on the
+first equals sign and never evaluates shell syntax. Writes use retained
+directory descriptors, exclusive temporary files, fsync, atomic replacement and
+metadata checks against concurrent edits.
+
+System configuration must contain an explicit `PASSPHRASE`; an empty or
+partially initialized file cannot select the historical factory password.
+Fresh-file initialization and exact-template migration are explicit offline
+commands rather than implicit package hooks. See [configuration and
+migration](native-configuration.md).
+
+The service's shared lifecycle tracks desired intent separately from observed
+state. Configuration commits serialize with Start and band changes; Start and
+Stop share a configuration read gate so Stop can cancel startup without crossing
+a commit. A broken worker or uncertain cleanup remains an explicit failed or
+unknown state rather than being reported as successful inactivity.
+
+## Desktop and integration boundary
+
+The Python settings and tray programs in `desktop/` are maintained RelayForge
+clients, not byte-for-byte vendor snapshots. The GNOME Shell extension and
+optional NetworkManager applet integration use the same frozen identity and
+signal shapes. Contract tests keep those clients aligned while their UI and
+lifecycle code evolves independently.
+
+The pinned vendor tree under `vendor/wifi-relay/` is retained for compatibility
+behavior and reference tests. It is not imported by the native backends.
+`docs/feature-parity-matrix.md` records which behaviors are native, retained or
+still require qualification.
+
+## Validation boundary
+
+Offline tests establish schema, protocol, concurrency, simulated lifecycle and
+crash/recovery behavior. VM checks exercise real systemd, D-Bus, Polkit and
+desktop loading. Dated physical reports record the exact host, adapters,
+commands, results and limitations for the runs that were performed.
+
+These results do not certify every driver, distribution, client device,
+suspend/resume path or long-running deployment. Maintained runbooks live under
+[docs/validation](validation/README.md); immutable dated evidence lives under
+[docs/evidence](evidence/README.md). Use those records rather than treating this
+architecture description as a hardware support claim.

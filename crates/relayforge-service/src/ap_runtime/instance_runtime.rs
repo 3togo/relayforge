@@ -364,7 +364,10 @@ async fn stop_runner(runner: &mut Option<Child>) -> Result<()> {
                 result.map_err(|_| "Cannot reap native daemon runner")?;
             }
             Err(_) => {
-                child.kill().await.map_err(|_| "Cannot kill native daemon runner")?;
+                child
+                    .kill()
+                    .await
+                    .map_err(|_| "Cannot kill native daemon runner")?;
             }
         }
     }
@@ -510,8 +513,8 @@ fn retire_control_socket(p: &Platform, dir: &Directory) -> Result<()> {
         return Err("Unknown hostapd control entries retained");
     }
     let socket = held.join(iface);
-    let before = fs::symlink_metadata(&socket)
-        .map_err(|_| "Cannot inspect hostapd control socket")?;
+    let before =
+        fs::symlink_metadata(&socket).map_err(|_| "Cannot inspect hostapd control socket")?;
     if !before.file_type().is_socket()
         || before.uid() != unsafe { libc::geteuid() }
         || before.nlink() != 1
@@ -528,16 +531,29 @@ fn retire_control_socket(p: &Platform, dir: &Directory) -> Result<()> {
     current_directory(&control)?;
     let after = fs::symlink_metadata(&socket)
         .map_err(|_| "Control socket disappeared before retirement")?;
-    if (before.dev(), before.ino(), before.mode(), before.uid(), before.nlink())
-        != (after.dev(), after.ino(), after.mode(), after.uid(), after.nlink())
-    {
+    if (
+        before.dev(),
+        before.ino(),
+        before.mode(),
+        before.uid(),
+        before.nlink(),
+    ) != (
+        after.dev(),
+        after.ino(),
+        after.mode(),
+        after.uid(),
+        after.nlink(),
+    ) {
         return Err("Control socket changed before retirement");
     }
     let name = filename(iface)?;
     if unsafe { libc::unlinkat(control.fd.as_raw_fd(), name.as_ptr(), 0) } != 0 {
         return Err("Cannot retire stale hostapd control socket");
     }
-    control.fd.sync_all().map_err(|_| "Cannot sync control socket retirement")
+    control
+        .fd
+        .sync_all()
+        .map_err(|_| "Cannot sync control socket retirement")
 }
 async fn cleanup(p: &Platform, path: &Path) -> Result<()> {
     if completion::recover(p, path, false).await? {

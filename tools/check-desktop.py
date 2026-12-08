@@ -18,9 +18,11 @@ def main():
     for name, record in manifest['files'].items():
         if hashlib.sha256((ROOT / name).read_bytes()).hexdigest() != record['sha256']:
             raise ValueError(f'Review imported desktop test changes before running: {name}')
+    pythonpath = [str(ROOT / 'desktop'), str(ROOT / 'vendor/wifi-relay')]
+    if os.environ.get('PYTHONPATH'):
+        pythonpath.append(os.environ['PYTHONPATH'])
     environment = os.environ.copy()
-    environment.update(PYTHONPATH=os.pathsep.join((str(ROOT / 'desktop'),
-                                                 str(ROOT / 'vendor/wifi-relay'))),
+    environment.update(PYTHONPATH=os.pathsep.join(pythonpath),
                        GIO_USE_VFS='local', NO_AT_BRIDGE='1')
     # Remap the system bus inside the new session before importing the tests.
     # This also prevents an accidental future regression test from reaching the

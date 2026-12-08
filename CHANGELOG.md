@@ -75,7 +75,7 @@ hotspot while keeping the upstream Wi-Fi connection live.
   interfaces or NetworkManager profiles). `ExecStopPost` recovery confirmed in
   the journal.
 
-## Known open gates (not blockers, tracked in docs/backend-audit.md)
+## Known open gates (not blockers, tracked in docs/evidence/legacy/backend-audit.md)
 
 These remain conservative refusals or pending live validation and are called out
 so downstream packagers are not surprised:

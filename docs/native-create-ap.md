@@ -1,132 +1,136 @@
-# Rust create_ap supervision
+# Native create_ap backend
 
-`relayforge-service --native-create-ap --legacy-root /usr/lib/relayforge`
-provides an opt-in Rust supervisor for the create_ap engine. It preserves
-all ten desktop D-Bus methods, three signals, authorization and JSON formats.
-The GTK settings, GNOME Shell extension and tray client need no changes. The
-Python D-Bus/GLib worker is never constructed in this mode.
+`relayforge-service --native-create-ap --legacy-root /usr/lib/relayforge` is the
+Rust-supervised create_ap mode. It preserves the ten desktop D-Bus methods,
+three signals, authorization and JSON formats without constructing the Python
+worker. The packaged unit is `relayforge-create-ap.service`, and configuration
+must contain `BACKEND=create_ap`. A mismatch fails before activation. The
+compatibility service remains available for the pinned Python/GLib engine.
 
-Rust also implements snapshots and child recovery through the
-[native recovery runtime](native-recovery.md). The [Rust instance runner](native-instance.md)
-handles options and housekeeping, dispatching recovery, [firewall rules](native-firewall.md),
-[AP setup/forwarding](native-network-state.md),
-[device ownership](native-device-ownership.md),
-[daemon configuration/launch](native-daemons.md), and
-[startup radio policy](native-startup-radio.md) to Rust. Neither native service mode
-requires a Python backend; the original compatibility mode remains available.
+## Startup policy
 
-## Startup and ownership
+Every Start reloads native configuration and repeats live radio inspection. Rust
+selects a permitted band/channel, applies the shared configuration/security
+policy and runs driver and environment checks before launching a helper. The
+ordinary path preserves the upstream: if the requested AP channel would require
+an upstream reconnect, Start refuses and asks for an explicit reconnect. The
+experimental `--allow-band-switch` flag enables a separate authorized
+`SwitchBandAndReconnect` operation; it does not make ordinary Start reconnect.
+See [band switching](native-band-switch.md).
 
-Native configuration must select `BACKEND=create_ap`. Rust repeats live radio
-preflight and resolves a permitted band/channel before launching anything. A
-plan requiring an upstream band switch is rejected. COUNTRY overrides are also
-rejected, so this mode does not deliberately change regulatory settings. Bridge
-mode is declined because it reconfigures the upstream interface. It
-never asks NetworkManager to reconnect the upstream. These checks cannot promise
-that an unvalidated driver will preserve connectivity on
-physical hardware; activation remains a separate hardware gate.
+Additional policy boundaries are explicit:
 
-Rust freezes configuration into a random, mode-0600 file under the private
-`/run/relayforge` directory. Credentials appear only in that private file, never
-in argv, ownership JSON or returned helper diagnostics. Helper output is retained
-as a bounded 16 KiB tail, redacted and published to the service journal on a
-failed startup; it is deliberately never placed in a D-Bus reply, because helper
-logs are untrusted. A helper that exceeds 1 MiB of output is still a fault.
-Owned hostapd processes whose instance directory cleanup already removed are
-reaped from `/proc` before a new instance starts and during recovery, so a crash
-in another instance cannot keep the adapter busy. Rust writes a synced intent journal,
-launches a gated child in a separate process group, records its PID, boot ID and
-kernel start time, then acknowledges execution through an anonymous pipe. A
-parent crash before acknowledgement cannot launch the networking helper. The Rust
-instance runs in the foreground and retains the existing readiness acknowledgement.
+- `COUNTRY` is a read-only requirement that must match the radio's existing
+  regulatory domain. RelayForge does not change country, load modules or override
+  the parent MAC.
+- Active firewalld refuses native scoped iptables setup for non-bridge sharing
+  and leaves the firewall manager running. Existing-bridge mode acquires no local
+  NAT/firewall lease.
+- `SHARE_METHOD=bridge` is refused by default. `--allow-existing-bridge` permits
+  only attachment of an owned virtual AP child to an administrator-owned bridge;
+  it does not create a bridge or migrate the upstream. See
+  [existing-bridge design](native-bridge-design.md).
+- Driver-specific refusals happen before helper launch and are rechecked at the
+  final daemon exec boundary. Unsupported vendor drivers are not silently
+  substituted. See [driver security](native-driver-security-audit.md).
+
+These checks establish policy and observed readiness, not universal driver or
+physical-network support.
+
+## Instance, daemons and credentials
+
+Rust freezes configuration into a random mode-`0600` file under the private
+`/run/relayforge` directory. Credentials appear only in that file, never in argv,
+ownership JSON or returned helper diagnostics. The native `native/create_ap`
+helper is an ELF payload in the root-owned installation tree; the Python
+supervisor and worker are not required by this mode.
+
+The supervisor writes a synced intent journal, launches a gated child in a
+separate process group and records its PID, boot ID and kernel start time. An
+anonymous pipe acknowledges execution. A supervisor crash before acknowledgement
+cannot launch the networking helper. Helper output is bounded and retained as a
+redacted journal tail on failure; arbitrary helper output is never returned in a
+D-Bus reply.
 
 Readiness requires the exact PID acknowledgement, a live child with the expected
 executable and arguments, one owned recovery snapshot, the recorded AP interface
-identity, the observed channel (reported as the real band, never the planned one)
-and an unchanged upstream SSID/BSSID/frequency.
-Readiness has a deadline. Client reports combine iw station observations with
-leases from that instance's dnsmasq directory. Credentials and arbitrary helper
-output are never forwarded through desktop status errors.
+identity, the observed channel and an unchanged upstream SSID/BSSID/frequency.
+The reported band comes from the observed channel, not the planned value.
+Readiness has a deadline. See the [create_ap runtime reference](native-create-ap-runtime.md)
+for daemon rendering, leases, device ownership and process identity.
 
-The native directory lifetime lock excludes concurrent native supervisors.
-A pending journal from either native backend blocks switching service modes.
-Stop must finish the previous backend's cleanup first. Existing compatibility
-ownership markers also block production native startup; they are never adopted.
+## Clients, Stop and recovery
 
-## Cancellation, monitoring and recovery
+Client reports combine `iw` station observations with leases from that
+instance's private dnsmasq directory. Status and client methods use Rust snapshots
+and remain responsive while startup or cleanup runs.
 
-Stop cancels pending startup and waits for cleanup. Status/client methods remain
-responsive while startup or cleanup runs. Signals target a pidfd only after
-checking boot/start identity, user, executable and exact arguments. A reused PID
-or changed command is never accepted. Graceful SIGUSR1 is followed by bounded
-TERM/KILL escalation. A retained direct child also anchors process-group cleanup;
-recovery after a supervisor crash never signals an unanchored process group.
+Stop cancels pending startup and waits for owned cleanup. Signals target a pidfd
+only after checking boot/start identity, user, executable and exact arguments;
+a reused PID or changed command is never accepted. Graceful shutdown is followed
+by bounded TERM/KILL escalation when necessary.
 
-Rust selects recovery directories only under create_ap's fixed private runtime
-root and only when the snapshot has the exact random pidfile marker, owner PID,
-start time and directory identity. It invokes `--recover` on those directories
-and confirms their disappearance before removing the frozen configuration and
-journal. Foreign hotspot snapshots remain untouched. Missing or changed owned
-snapshots fail closed and retain evidence for a Stop retry; there is no global
-orphan scan, `--stop` or adoption of another process's hotspot.
+Recovery selects directories only under create_ap's fixed private runtime root
+and only when the snapshot contains the exact random marker, owner PID, start
+time and directory identity. It confirms owned snapshot removal before deleting
+frozen configuration and the journal. Foreign snapshots are untouched. Missing
+or changed owned evidence fails closed and remains available for a Stop retry;
+there is no global orphan scan or adoption of another process's hotspot.
 
-Monitoring checks process identity, AP channel and upstream identity. Unexpected
-exit or drift triggers owned cleanup and reports failure. SIGTERM performs
-cleanup; restart after supervisor death recovers the pending journal before
-exposing desktop methods. Unconfirmed cleanup retains the journal and private
-configuration and prevents a successful restart. [Native suspend/resume](native-suspend.md) retains an authorized request through
-logind sleep and waits for its original upstream before recovery.
+The native directory lifetime lock excludes concurrent supervisors. A pending
+journal from either native backend blocks a service-mode change. Existing
+compatibility ownership markers block native production startup. Monitoring
+checks process identity, AP channel and upstream identity; unexpected exit or
+drift triggers owned cleanup and a visible failure. SIGTERM performs cleanup, and
+the unit's `ExecStopPost` runs journal-scoped recovery after process death.
 
-Band-switch requests return `success: false` without changing sharing. Selecting
-another backend through SetConfig returns InvalidArgs in a fixed native mode.
-PrepareFirewall returns true; create_ap performs its own networking rules during
-startup. The Python supervisor's additional firewalld workaround is not ported.
-The compatibility mode remains available for features beyond these boundaries.
+[Suspend and resume](native-suspend.md) retains a previously authorized request
+through logind sleep when the original NetworkManager upstream can be proven
+stable. Dedicated-adapter operation requires manual Start after sleep.
 
-## Staging without activation
+## Desktop and mode boundaries
 
-Build and stage as an ordinary user:
+- The bus identity, methods, signals, Polkit actions and reply shapes are
+  unchanged. Native failures publish one redacted `UserActionRequired` message
+  per distinct error.
+- `SetConfig` cannot change `BACKEND` while sharing is active, and the selected
+  backend must match the fixed service invocation.
+- `PrepareFirewall` returns true because firewall/environment policy is checked
+  as part of native startup and the instance acquires its own scoped rules.
+- `SwitchBandAndReconnect` requires `--allow-band-switch`, administrator
+  management authorization and stopped sharing. Packaged units omit the flag.
+- Existing-bridge mode requires `--allow-existing-bridge`; packaged units omit
+  that flag too.
 
-```sh
-cargo build --release --workspace --locked
-python3 tools/stage-native.py --backend create_ap \
-  --binary target/release/relayforge-service --output artifacts/create-ap-core
-```
+## Deployment
 
-The fresh output directory contains seven payload files plus a hash/mode
-manifest: the Rust binary, alternative systemd unit and D-Bus activation file,
-original bus and Polkit policies, license and a second regular ELF at the existing
-`native/create_ap` helper path. The two ELF files have identical bytes. It
-excludes the Python supervisor/worker, credentials, configuration and desktop
-replacements. The source vendor files retain their original hashes; the historical
-Bash adapter generator remains only as a development protocol/parity reference. Staging never installs
-files, enables services or reloads D-Bus.
+The Debian builder selects this backend with `--backend create_ap`. The base
+package contains the service and native helper; the tray is a separate
+exact-version companion. D-Bus activation can start the selected service without
+enabling it at boot. Configuration can be initialized with
+`--init-config ... --backend create_ap`; an existing file is never changed by
+initialization.
 
-The systemd unit conflicts with both the compatibility service and native
-NetworkManager unit, preserves the private runtime across restarts, and allows
-bounded cleanup before shutdown. Its `ExecStopPost` re-invokes the service with
-`--recover-all`, mirroring the pinned daemon's post-stop recovery so a crashed
-daemon never strands journal-owned resources ([recovery](native-recovery.md)).
-Installation still requires the backup,
-configuration validation and controlled activation/rollback steps described in
-[the native deployment guide](native-networkmanager.md). Do not remove a pending
-journal to bypass failed ownership checks. No service was installed or activated
-for this migration.
+Use [native deployment](native-deployment.md) for image installation, upgrade and
+rollback, and [live deployment](native-live-deployment.md) for controlled host
+handover. Preserve configuration and replaced unit, activation and policy files.
+Stop sharing and verify cleanup before changing backends. Never remove a pending
+journal merely to bypass an ownership failure.
 
 ## Validation boundary
 
-`--test-create-ap CAPTURE CONFIG STATE_DIR HELPER` is an internal ordinary-user
-mode on a private session bus. Historical Bash fixtures remain covered; the new
-lifecycle fixture executes the Rust instance runner against temporary network
-state and disposable daemon children. It exercises
-real process creation, execution gating, pidfds, signals, cancellation, deadlines,
-output bounds, recovery and the unmodified asynchronous desktop client.
+Offline fixtures exercise process creation, execution gating, pidfds, signals,
+cancellation, deadlines, output bounds, daemon/lease behavior, bridge and band
+journals, recovery and the desktop client against a private bus. They do not by
+themselves prove physical operation.
 
-Those checks do not establish live create_ap behavior, driver compatibility,
-DHCP/DNS/NAT connectivity, real Polkit authorization, suspend/resume, installation
-or rollback. The current Wi-Fi connection and installed service remain untouched.
-
-AP setup/teardown and forwarding leases are now delegated to
-[Rust network transactions](native-network-state.md). Interface creation and
-NetworkManager release/restoration also use [Rust device ownership](native-device-ownership.md);
-daemon configuration/launch now use the [Rust daemon runtime](native-daemons.md).
+The dated
+[create_ap evidence](evidence/offline/native-create-ap-validation.md) records the
+original simulated scope. A later
+[installed-system and physical qualification](evidence/qualification/qualification-9526f6d-20261107.md)
+exercised native create_ap with a dedicated 2.4 GHz AP, Ethernet upstream, an
+Android client, DHCP/DNS/TLS traffic and a measured suspend/manual restart. Its
+limits remain limited to that source, adapter/client, mode and environment;
+active-sharing upgrades, AP+STA, other drivers/bands and automatic restart were
+not qualified. Read each report with its original source identity rather than
+treating it as certification of later code.

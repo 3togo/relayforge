@@ -16,9 +16,10 @@ const NM_PATH: &str = "/org/freedesktop/NetworkManager";
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
 async fn disabled(message: &zbus::Message) -> bool {
-    let Ok((interface, changed, _)) = message
-        .body()
-        .deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>()
+    let Ok((interface, changed, _)) =
+        message
+            .body()
+            .deserialize::<(String, HashMap<String, OwnedValue>, Vec<String>)>()
     else {
         return false;
     };

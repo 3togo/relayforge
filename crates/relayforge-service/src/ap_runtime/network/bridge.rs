@@ -45,7 +45,7 @@ fn decode_link(name: &str, identity: Interface, text: &str) -> Result<Link> {
         return Err("Oversized bridge link observation");
     }
     let rows: serde_json::Value =
-        serde_json::from_str(&text).map_err(|_| "Invalid bridge link observation")?;
+        serde_json::from_str(text).map_err(|_| "Invalid bridge link observation")?;
     let rows = rows
         .as_array()
         .filter(|v| v.len() == 1)

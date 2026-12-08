@@ -52,7 +52,7 @@ restarted. No physical hotspot was activated. Read-only local checks found the
 Wi-Fi interface connected, the original daemon retaining its process, and the
 original project checkout clean.
 
-See the [audit](backend-audit.md) for fixed findings and remaining migration
+See the [audit](../legacy/backend-audit.md) for fixed findings and remaining migration
 boundaries. Automatic resume/suspend parity, distribution policy integration,
 legacy credential rotation and installer repair remain separate work. Live
 drivers, hostapd/dnsmasq, DHCP/DNS/NAT, mandatory access control and deployment

@@ -72,7 +72,7 @@ warning. No unit was loaded or activated.
 The native payload now contains no Python backend/helper. The generated Bash
 adapter preserves the pinned networking logic and uses Rust for all six recovery
 operations. The original compatibility backend and desktop controls remain in
-the untouched vendor tree. See [native recovery](native-recovery.md) for the
+the untouched vendor tree. See [native recovery](../../native-create-ap-runtime.md) for the
 snapshot protocol, layout migration and operational limits.
 
 The tests do not establish physical create_ap activation, actual privileged

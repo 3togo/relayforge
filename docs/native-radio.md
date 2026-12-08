@@ -57,7 +57,9 @@ Tests compare the complete capability JSON with the immutable Python backend
 across 32 ordinary captures, exercise deliberate stricter rejection cases,
 malformed identities and link data, timeout/output/encoding bounds, cancellation
 of a process and its descendant, and the unchanged desktop client over a private
-bus. No physical Wi-Fi or firewall changes are part of these tests.
+bus. No physical Wi-Fi or firewall changes are part of these tests. See the
+[offline validation runbook](validation/offline.md) and dated
+[radio evidence](evidence/offline/native-radio-validation.md).
 
 The command interface is documented by the
 [Linux wireless iw documentation](https://wireless.docs.kernel.org/en/latest/en/users/documentation/iw.html).

@@ -82,24 +82,30 @@ the corresponding native path has passed its acceptance checks.
 
 The prior tray-only validation is recorded in `tray-feedback-validation.md`.
 The first implementation batch and its exact tested candidate manifests are
-recorded in `feature-parity-phase1-validation.md`. Remaining native backend and
-hardware gates above are still open; passing offline checks does not close them.
+recorded in [feature-parity Phase 1 validation](../offline/feature-parity-phase1-validation.md).
+Remaining native backend and hardware gates above are still open; passing offline
+checks does not close them.
 
 The next BSSID-only native controller, its 17 new private-bus fault cases and
-full-suite results are recorded in `native-band-switch-validation.md`.
+full-suite results are recorded in
+[band-switch validation](../offline/native-band-switch-validation.md).
 Task 14's existing-bridge implementation and recovery results are recorded in
-`native-bridge-validation.md`; its contract is in `native-bridge-design.md`.
+[bridge validation](../offline/native-bridge-validation.md); its contract is in
+[existing-bridge design](../../native-bridge-design.md).
 The native driver/security audit and first supported software paths (tasks 15–16)
-are recorded in `native-driver-security-audit.md` and
-`native-driver-security-validation.md`.
+are recorded in [driver security audit](../../native-driver-security-audit.md)
+and [driver/security validation](../offline/native-driver-security-validation.md).
 Task 17's read-only country/firewall policy and recovery evidence are in
-`native-regulatory-firewall-policy.md` and
-`native-regulatory-firewall-validation.md`. Administrator-mutating variants
-remain open. Task 18 passed for the documented Ubuntu 26.10/Shell 51 VM matrix;
-the next hardware/traffic gate is task 19. Its report and exact artifact identities
-are in `native-system-integration-validation.md` and the adjacent JSON record.
-The merged-source and package-hook follow-up is recorded in
-`merged-system-qualification-20261031.md`. The committed-package rerun is recorded
-in `committed-system-qualification-20261106.md`, with a guest-verified package
-manifest and 39 passing real-system checks. New bridge creation, upstream migration and physical bridge qualification remain
+[regulatory/firewall policy](../../native-regulatory-firewall-policy.md) and
+[regulatory/firewall validation](../offline/native-regulatory-firewall-validation.md).
+Administrator-mutating variants remain open. Task 18 passed for the documented
+Ubuntu 26.10/Shell 51 VM matrix; the next hardware/traffic gate is task 19. Its
+report and exact artifact identities are in
+[system integration validation](../system/native-system-integration-validation.md)
+and the adjacent JSON record. The merged-source and package-hook follow-up is
+recorded in [merged-source qualification](../qualification/merged-system-qualification-20261031.md).
+The committed-package rerun is recorded in
+[committed-package qualification](../qualification/committed-system-qualification-20261106.md),
+with a guest-verified package manifest and 39 passing real-system checks. New
+bridge creation, upstream migration and physical bridge qualification remain
 separate open gates.

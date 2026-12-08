@@ -64,7 +64,7 @@ or restarted. Neither machine was suspended and no physical hotspot was
 activated. Read-only local audits showed Wi-Fi connected and the original
 installed daemon retaining its process. The original project checkout stayed clean.
 
-See [native suspend behavior](native-suspend.md) for the authorization policy and
+See [native suspend behavior](../../native-suspend.md) for the authorization policy and
 failure boundaries. Intent is memory-only, limited to sleep recovery of a prior
 explicit Start and never reconnects upstream Wi-Fi. Missing trustworthy logind
 or connected-profile evidence leaves manual sharing available without granting

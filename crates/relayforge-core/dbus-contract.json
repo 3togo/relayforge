@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "bus_name": "io.github.erhanzeyrek.WifiHotspot",
+  "object_path": "/io/github/erhanzeyrek/WifiHotspot",
+  "interface_name": "io.github.erhanzeyrek.WifiHotspot",
+  "methods": [
+    {
+      "name": "Start",
+      "input": "",
+      "output": "s",
+      "action": "io.github.erhanzeyrek.WifiHotspot.control",
+      "reply": "operation"
+    },
+    {
+      "name": "Stop",
+      "input": "",
+      "output": "b",
+      "action": "io.github.erhanzeyrek.WifiHotspot.control",
+      "reply": "boolean"
+    },
+    {
+      "name": "GetStatus",
+      "input": "",
+      "output": "s",
+      "action": null,
+      "reply": "status"
+    },
+    {
+      "name": "GetClients",
+      "input": "",
+      "output": "s",
+      "action": null,
+      "reply": "clients"
+    },
+    {
+      "name": "GetConfig",
+      "input": "",
+      "output": "s",
+      "action": "io.github.erhanzeyrek.WifiHotspot.manage",
+      "reply": "string_map"
+    },
+    {
+      "name": "SetConfig",
+      "input": "s",
+      "output": "b",
+      "action": "io.github.erhanzeyrek.WifiHotspot.manage",
+      "reply": "boolean"
+    },
+    {
+      "name": "GetInterfaces",
+      "input": "",
+      "output": "s",
+      "action": null,
+      "reply": "interfaces"
+    },
+    {
+      "name": "GetCapabilities",
+      "input": "",
+      "output": "s",
+      "action": null,
+      "reply": "capabilities"
+    },
+    {
+      "name": "SwitchBandAndReconnect",
+      "input": "s",
+      "output": "s",
+      "action": "io.github.erhanzeyrek.WifiHotspot.manage",
+      "reply": "operation"
+    },
+    {
+      "name": "PrepareFirewall",
+      "input": "",
+      "output": "b",
+      "action": "io.github.erhanzeyrek.WifiHotspot.manage",
+      "reply": "boolean"
+    }
+  ],
+  "signals": [
+    {
+      "name": "StatusChanged",
+      "args": [
+        {
+          "name": "status_json",
+          "type": "s",
+          "direction": "out"
+        }
+      ]
+    },
+    {
+      "name": "ClientsChanged",
+      "args": [
+        {
+          "name": "clients_json",
+          "type": "s",
+          "direction": "out"
+        }
+      ]
+    },
+    {
+      "name": "UserActionRequired",
+      "args": [
+        {
+          "name": "action_json",
+          "type": "s",
+          "direction": "out"
+        }
+      ]
+    }
+  ]
+}

@@ -305,6 +305,23 @@ class CompatibilityTests(unittest.TestCase):
                 call(bus, 'GetConfig')
             self.assertIn('AccessDenied', str(error.exception))
 
+    def test_legacy_identity_and_polkit_policy_are_frozen(self):
+        self.assertEqual(BUS_NAME, 'io.github.erhanzeyrek.WifiHotspot')
+        self.assertEqual(OBJECT_PATH, '/io/github/erhanzeyrek/WifiHotspot')
+        policy = ET.parse(ROOT / 'packaging/io.github.erhanzeyrek.WifiHotspot.policy').getroot()
+        actions = {action.attrib['id']: action for action in policy.findall('action')}
+        self.assertEqual(set(actions), {BUS_NAME + '.control', BUS_NAME + '.manage'})
+        expected = {
+            BUS_NAME + '.control': ('no', 'no', 'yes'),
+            BUS_NAME + '.manage': ('no', 'no', 'auth_admin_keep'),
+        }
+        for name, values in expected.items():
+            defaults = actions[name].find('defaults')
+            self.assertEqual(tuple(defaults.findtext(f'allow_{kind}') for kind in
+                                   ('any', 'inactive', 'active')), values)
+        annotation = actions[BUS_NAME + '.manage'].find("annotate[@key='org.freedesktop.policykit.exec.path']")
+        self.assertEqual(annotation.text, '/usr/lib/relayforge/relayforge-adapter-setup')
+
     def test_introspection_matches_existing_controls(self):
         tree = ast.parse((ROOT / 'vendor/wifi-relay/daemon/wifi-hotspot-daemon.py').read_text())
         assignment = next(node for node in tree.body if isinstance(node, ast.Assign)
@@ -321,6 +338,61 @@ class CompatibilityTests(unittest.TestCase):
         with running() as (bus, _):
             actual = call(bus, 'Introspect', interface='org.freedesktop.DBus.Introspectable').unpack()[0]
             self.assertEqual(signatures(actual), signatures(expected))
+
+    def test_introspection_matches_frozen_method_and_signal_baseline(self):
+        expected = {
+            ('method', 'Start'): (('out', 's'),),
+            ('method', 'Stop'): (('out', 'b'),),
+            ('method', 'GetStatus'): (('out', 's'),),
+            ('method', 'GetClients'): (('out', 's'),),
+            ('method', 'GetConfig'): (('out', 's'),),
+            ('method', 'SetConfig'): (('in', 's'), ('out', 'b')),
+            ('method', 'GetInterfaces'): (('out', 's'),),
+            ('method', 'GetCapabilities'): (('out', 's'),),
+            ('method', 'SwitchBandAndReconnect'): (('in', 's'), ('out', 's')),
+            ('method', 'PrepareFirewall'): (('out', 'b'),),
+            ('signal', 'StatusChanged'): (('out', 's'),),
+            ('signal', 'ClientsChanged'): (('out', 's'),),
+            ('signal', 'UserActionRequired'): (('out', 's'),),
+        }
+        with running() as (bus, _):
+            actual = call(bus, 'Introspect', interface='org.freedesktop.DBus.Introspectable').unpack()[0]
+            interface = ET.fromstring(actual).find(f"interface[@name='{BUS_NAME}']")
+            signatures = {
+                (child.tag, child.attrib['name']): tuple(
+                    (arg.attrib.get('direction', 'out' if child.tag == 'signal' else 'in'), arg.attrib['type'])
+                    for arg in child.findall('arg'))
+                for child in interface if child.tag in {'method', 'signal'}
+            }
+            self.assertEqual(signatures, expected)
+
+    def test_service_introspection_matches_canonical_contract(self):
+        contract = json.loads((ROOT / 'crates/relayforge-core/dbus-contract.json').read_text())
+        expected = {}
+        for method in contract['methods']:
+            args = [('in', signature) for signature in method['input']]
+            args.extend(('out', signature) for signature in method['output'])
+            expected[('method', method['name'])] = tuple(args)
+        for signal in contract['signals']:
+            expected[('signal', signal['name'])] = tuple(
+                (arg['direction'], arg['type']) for arg in signal['args'])
+        with running() as (bus, _):
+            actual = call(bus, 'Introspect', interface='org.freedesktop.DBus.Introspectable').unpack()[0]
+            interface = ET.fromstring(actual).find(f"interface[@name='{contract['interface_name']}']")
+            signatures = {
+                (child.tag, child.attrib['name']): tuple(
+                    (arg.attrib.get('direction', 'out' if child.tag == 'signal' else 'in'), arg.attrib['type'])
+                    for arg in child.findall('arg'))
+                for child in interface if child.tag in {'method', 'signal'}
+            }
+            self.assertEqual(signatures, expected)
+
+    def test_desktop_decoder_rejects_negative_client_count(self):
+        for payload in [{'active': False, 'client_count': -1},
+                        {'success': True, 'status': {'active': False, 'client_count': -1}}]:
+            method = 'GetStatus' if 'active' in payload else 'Start'
+            with self.subTest(method=method), self.assertRaises(ValueError):
+                decode_reply(method, GLib.Variant('(s)', (json.dumps(payload),)))
 
     def test_unchanged_desktop_decoder_accepts_all_replies(self):
         with running() as (bus, _):

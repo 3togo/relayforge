@@ -76,7 +76,7 @@ The generated adapter contains twenty Rust runtime calls. Bash no longer renders
 hostapd/dnsmasq configuration, launches those daemons or polls AP readiness. It
 retains option parsing, compatibility/radio checks, instance housekeeping,
 transaction dispatch and optional module loading. The native payload contains no
-Python backend/helper. See [daemon runtime details](native-daemons.md).
+Python backend/helper. See [daemon runtime details](../../native-create-ap-runtime.md).
 
 Live hostapd control sockets, actual dnsmasq privilege dropping and account
 configuration, mandatory access-control policy, driver behavior, DHCP/DNS/NAT

@@ -47,7 +47,7 @@
     "tests/desktop/test_tray.mjs": {
       "source": "tests/test_tray.mjs",
       "source_sha256": "ddd96b35ba3672ca2ef3b1ae2ce7fd1d09c0dc0ac8ed48ed1180c4f11d05ea9a",
-      "sha256": "ab47ae0184850f39d5f2e66444b174611422e9497810fce689b77cc9704797b9",
+      "sha256": "cae0036bfe9611fdf9c095f85ee2f7d07631d36dd96bb3d8a0227fd72c3d0b03",
       "adaptation": "Exercise the maintained GNOME controller, persistent failure guidance and status synchronization without hotspot actions"
     }
   }

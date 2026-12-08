@@ -52,9 +52,18 @@ const HotspotDBusInterface = `
       <arg type="s" name="config_json" direction="in"/>
       <arg type="b" name="success" direction="out"/>
     </method>
+    <method name="GetInterfaces">
+      <arg type="s" name="ifaces_json" direction="out"/>
+    </method>
+    <method name="GetCapabilities">
+      <arg type="s" name="caps_json" direction="out"/>
+    </method>
     <method name="SwitchBandAndReconnect">
       <arg type="s" name="target_band" direction="in"/>
       <arg type="s" name="result_json" direction="out"/>
+    </method>
+    <method name="PrepareFirewall">
+      <arg type="b" name="success" direction="out"/>
     </method>
     <signal name="StatusChanged">
       <arg type="s" name="status_json"/>

@@ -601,7 +601,10 @@ mod tests {
             std::fs::read_to_string(root.path()).unwrap(),
             "WIFI_IFACE=wlp4s0\nINTERNET_IFACE=wlp4s0\nSSID=Mine\nPASSPHRASE=private-password\n"
         );
-        assert_eq!(std::fs::metadata(root.path()).unwrap().mode() & 0o777, 0o600);
+        assert_eq!(
+            std::fs::metadata(root.path()).unwrap().mode() & 0o777,
+            0o600
+        );
         assert!(!file.repair_interface(None, &net).unwrap());
         // Ambiguous hardware is refused; an explicit interface still repairs.
         std::fs::create_dir_all(net.join("wlp5s0/wireless")).unwrap();

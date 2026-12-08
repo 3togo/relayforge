@@ -48,10 +48,10 @@ harness hashes, exact OS/package versions and check names are recorded in
 [`native-system-integration-validation.json`](native-system-integration-validation.json).
 This report describes that historical candidate. The subsequent merged AP,
 desktop and package-hook changes were qualified separately on 2026-10-31;
-see [the merged-source report](merged-system-qualification-20261031.md) for its
+see [the merged-source report](../qualification/merged-system-qualification-20261031.md) for its
 exact candidate, corrected harness and 39 passing checks. Keep these receipts
 separate rather than transferring this older candidate's results to later code.
-The [committed-package rerun on 2026-11-06](committed-system-qualification-20261106.md)
+The [committed-package rerun on 2026-11-06](../qualification/committed-system-qualification-20261106.md)
 subsequently passed the same 39-check matrix with fresh package identities.
 
 The original Ubuntu cloud image was the 20261019 amd64 build, SHA-256
@@ -97,7 +97,7 @@ updated during execution were corrected before the final frozen run.
 
 ## Isolation and remaining gates
 
-[`tools/system-validation/README.md`](../tools/system-validation/README.md)
+[`tools/system-validation/README.md`](../../../tools/system-validation/README.md)
 describes the reproducible harness. QEMU ran as an ordinary host user with a
 private writable overlay, no device/bus/display/filesystem passthrough, and one
 SSH forward bound to loopback. There was no TAP or host bridge setup. Guest

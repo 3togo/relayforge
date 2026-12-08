@@ -59,7 +59,7 @@ Ignored build artifacts retain `artifacts/validation-47e1536.log`,
 The final log and both manifests are retained locally as well. New native
 payloads contain no Python or Bash backend. Their existing helper path now
 contains a second regular copy of the service ELF. See
-[native instance behavior](native-instance.md) for the internal CLI, directory
+[native instance behavior](../../native-create-ap-runtime.md) for the internal CLI, directory
 publication, signal handling, ownership checks and housekeeping limits.
 
 No packages were installed and no service was installed, enabled, loaded or

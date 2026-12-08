@@ -166,7 +166,7 @@ fn boottime() -> Result<i64> {
     if unsafe { libc::clock_gettime(libc::CLOCK_BOOTTIME, &mut clock) } != 0 {
         return Err("Cannot inspect scan freshness");
     }
-    Ok(clock.tv_sec as i64)
+    Ok(clock.tv_sec)
 }
 fn choose(
     mut candidates: Vec<Candidate>,

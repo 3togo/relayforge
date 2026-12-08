@@ -81,5 +81,5 @@ not killed. The protocol marker is a compatibility declaration, not authenticati
 of arbitrary executable code. Use audited, trusted staged builds and keep the
 matching installer and receipts available.
 
-See [live handover](native-live-deployment.md) for commands, maintenance semantics
+See [live handover](../../native-live-deployment.md) for commands, maintenance semantics
 and recovery boundaries, and the linked official systemd D-Bus API reference.

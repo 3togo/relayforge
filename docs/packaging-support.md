@@ -3,7 +3,7 @@
 The maintained native package builder targets Debian-format distributions.
 Assembly, normal apt resolution, idle lifecycle and desktop/system integration
 have been validated in an isolated Ubuntu 26.10 x86_64 guest with Shell 51; see
-[native-system-integration-validation.md](native-system-integration-validation.md).
+[native system integration evidence](evidence/system/native-system-integration-validation.md).
 This does not certify compatibility with older distribution releases. Build the service on the intended target distribution;
 do not relabel an ELF from a newer distribution.
 
@@ -36,8 +36,9 @@ resolution or session behavior. With `--files-only`, the fixture records origina
 package hashes, removes hooks/triggers only from temporary copies, and tests file
 ownership using those copies. Original packages remain untouched; maintainer-hook
 behavior needs the separate disposable OS harness. The current split-package lifecycle has separate
-real-OS evidence in task 18. Interactive agent completion and active-hotspot
-upgrades remain unqualified.
+real-OS evidence in [system integration](evidence/system/native-system-integration-validation.md)
+and [9526f6d qualification](evidence/qualification/qualification-9526f6d-20261107.md).
+Interactive agent completion and active-hotspot upgrades remain unqualified.
 
 The reference README at revision `12f9f78` explicitly excludes RPM builds from
 its validated release. No RPM target distribution or supported toolchain has

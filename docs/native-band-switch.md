@@ -1,44 +1,83 @@
-# Rust upstream band switching
+# Experimental upstream band switching
 
-`SwitchBandAndReconnect` exists because a hotspot may only use channels the PHY
-advertises without DFS/CAC. When the upstream station is associated on a channel
-that is not permitted, the station itself must move to a BSSID of the same network
-that sits on a permitted channel of the wanted band.
+`SwitchBandAndReconnect` moves the connected NetworkManager upstream to a
+permitted BSSID of the same network so a later hotspot Start can use a compatible
+channel. It never runs as part of ordinary Start. The implementation lives in
+[`band_switch.rs`](../crates/relayforge-service/src/band_switch.rs) and uses the
+NetworkManager D-Bus API directly, without `nmcli`, a shell or credentials in
+argv.
 
-The pinned Python engine did this with `nmcli` (scan, BSSID selection, band
-pinning and restore). RelayForge now performs the same operation over the
-NetworkManager D-Bus API in `crates/relayforge-service/src/band_switch.rs`, with
-no shell, no `nmcli` and no credential in an argument list.
+## Enablement and preconditions
 
-## What it does
+Append `--allow-band-switch` to either native service command to enable the
+operation. Packaged units omit the flag. The request also requires `.manage`
+Polkit authorization and is refused while sharing is active, desired active,
+starting/stopping, suspended or waiting on cleanup.
 
-1. Validates the target band (`2.4` or `5`) and re-reads the live radio snapshot.
-2. Refuses the request while sharing is active, starting or stopping: reconnecting
-   the upstream would tear down an owned AP's own uplink.
-3. Requests a scan and repeatedly reads `Device.Wireless.AccessPoints` until an AP
-   serving the current SSID on a permitted channel appears, then picks the
-   strongest one.
-4. Activates the *saved* upstream profile against that BSSID with
-   `ActivateConnection`, and re-inspects the radio to verify the band, SSID and
-   channel permission actually changed.
-5. If NetworkManager accepted the BSSID but immediately roamed back — a real
-   driver/NM behaviour the pinned engine also worked around — retries once with a
-   **volatile copy** of the profile whose `802-11-wireless.band` is constrained.
-   The administrator's saved profile is never modified.
-6. On final failure, reactivates the saved profile as a best-effort restore and
-   returns a JSON error, matching the pinned reply contract.
+The configured `WIFI_IFACE` must have a connected infrastructure Wi-Fi profile.
+Profiles that pin a band, BSSID or nonzero channel are refused; edit such a
+profile explicitly before using this operation. The controller does not request
+secrets, change autoconnect or create a checkpoint.
 
-A successful switch cancels any armed sleep-resume intent, because the upstream
-connection it was armed against no longer exists.
+## Selection and activation
 
-## Boundaries
+1. Validate the requested band (`2.4` or `5`) and capture the provider, device,
+   profile and current association identity.
+2. Request a scan and wait for a newer `LastScan` value. Preparation is bounded
+   to 12 seconds.
+3. Re-read radio capabilities and at most 128 access points. Candidates must be
+   infrastructure APs with the exact same SSID, the requested band, a frequency
+   permitted for AP use and a `LastSeen` value no more than 45 seconds old.
+4. Select the strongest candidate with a deterministic BSSID tie-break. If the
+   current association already satisfies the request, no activation is needed.
+5. Recheck provider, device, profile fingerprint and original association. Write
+   the durable intent before calling `ActivateConnection` with the existing
+   profile, exact device and selected AP.
+6. Verify the returned activation identity and the actual profile, SSID, BSSID
+   and frequency. Association verification is bounded to 10 seconds. A method
+   return alone is not success.
 
-- Only APs whose SSID equals the current network and whose frequency is a channel
-  this adapter may use for an AP are candidates.
-- The upstream profile is never edited; the fallback uses `persist=volatile`.
-- The switch changes the *upstream* connection. It is therefore refused whenever
-  an owned AP could be affected, and it is not offered in demo mode.
-- Scan waiting is bounded (4 s) and activation is bounded (25 s) so the desktop
-  controls stay responsive.
-- Simulated coverage lives in `tests/test_band_switch.py`. No physical adapter,
-  scan or activation was exercised.
+The saved profile is never edited. There is no volatile-copy fallback that pins
+a temporary band, and no `Update`, `Save` or `GetSecrets` call. A successful
+switch invalidates any sleep/resume intent tied to the previous association.
+
+## Durable recovery
+
+The private journal binds the D-Bus bus GUID and NetworkManager owner, device
+identity, profile path/UUID and semantic settings fingerprint, original/target
+AP identities and transaction phase. It contains no plaintext SSID or
+credentials. NetworkManager's timestamp and seen-BSSID metadata are excluded
+from the profile fingerprint; other saved settings must remain unchanged.
+
+| Phase | Recovery behavior |
+| --- | --- |
+| `Prepared` | Request acceptance is unknown; retain evidence and refuse blind activation |
+| `Switching` with returned activation identity | Restore only if provider, device, profile and exact returned activation still match |
+| `RestorePrepared` | Restoration acceptance is unknown; retain evidence and do not retry blindly |
+| `Restoring` with returned activation identity | Verify the original association; clear only after proof, without another activation |
+
+Stop or sleep cancels the request. A confirmed owned activation can be restored
+to the original AP. A crash during restoration verifies an already returned
+activation instead of issuing another one. Profile, provider, device or
+activation changes retain the journal rather than overwriting foreign state.
+Pending recovery blocks Start and configuration changes and is checked at service
+startup even if the opt-in was removed.
+
+## Limits
+
+NetworkManager has no atomic activate-if-current operation. Identity checks
+reduce risk but cannot exclude another client acting between the final
+observation and activation, so the opt-in requires a controlled session.
+Real association, provider races, driver roaming and traffic need a dedicated
+radio bench. The pinned-profile editing fallback is not implemented.
+
+Offline coverage uses a simulated provider and private D-Bus sessions. See the
+[band-switch validation runbook](validation/offline.md) and the dated
+[band-switch evidence](evidence/offline/native-band-switch-validation.md).
+
+## References
+
+- [ActivateConnection](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.html)
+- [Wireless device API](https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/gdbus-org.freedesktop.NetworkManager.Device.Wireless.html)
+- [AccessPoint API](https://networkmanager.dev/docs/api/latest/gdbus-org.freedesktop.NetworkManager.AccessPoint.html)
+- [Settings connection API](https://networkmanager.dev/docs/api/latest/settings-connection.html)

@@ -49,8 +49,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("--allow-existing-bridge requires a native create_ap service mode".into());
     }
-    if allow_band_switch {
-        if !matches!(
+    if allow_band_switch
+        && !matches!(
             args.first().map(String::as_str),
             Some(
                 "--native-networkmanager"
@@ -58,9 +58,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     | "--test-networkmanager"
                     | "--test-create-ap"
             )
-        ) {
-            return Err("--allow-band-switch is valid only for a native service mode".into());
-        }
+        )
+    {
+        return Err("--allow-band-switch is valid only for a native service mode".into());
     }
     if cli::run(&args).await? {
         return Ok(());

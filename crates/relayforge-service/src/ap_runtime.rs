@@ -195,9 +195,9 @@ fn valid_link_address(value: &str) -> Result<()> {
     // Linux MAX_ADDR_LEN is 32 bytes; ARPHRD_NONE devices expose an empty address.
     if !value.is_empty()
         && (value.len() > 95
-            || !value.split(':').all(|v| {
-                v.len() == 2 && v.bytes().all(|b| b.is_ascii_hexdigit())
-            }))
+            || !value
+                .split(':')
+                .all(|v| v.len() == 2 && v.bytes().all(|b| b.is_ascii_hexdigit())))
     {
         return Err("Invalid forwarding link address");
     }
@@ -411,10 +411,7 @@ fn firewalld_active() -> bool {
         "/bin/firewall-cmd",
         "/sbin/firewall-cmd",
     ] {
-        if let Ok(output) = std::process::Command::new(path)
-            .arg("--state")
-            .output()
-        {
+        if let Ok(output) = std::process::Command::new(path).arg("--state").output() {
             if output.status.success()
                 && String::from_utf8_lossy(&output.stdout).trim() == "running"
             {
@@ -428,11 +425,7 @@ fn firewalld_active() -> bool {
 /// Wrap iptables arguments so they are applied through firewalld's direct
 /// passthrough, keeping them under distribution firewall management.
 fn firewalld_passthrough(args: &[String]) -> Vec<String> {
-    let mut command = vec![
-        "--direct".into(),
-        "--passthrough".into(),
-        "ipv4".into(),
-    ];
+    let mut command = vec!["--direct".into(), "--passthrough".into(), "ipv4".into()];
     command.extend(args.iter().cloned());
     command
 }
@@ -1316,7 +1309,11 @@ mod tests {
     }
     #[test]
     fn forwarding_link_addresses_do_not_relax_ap_mac_validation() {
-        for address in [String::new(), vec!["ab"; 20].join(":"), vec!["ab"; 32].join(":")] {
+        for address in [
+            String::new(),
+            vec!["ab"; 20].join(":"),
+            vec!["ab"; 32].join(":"),
+        ] {
             assert!(valid_link_address(&address).is_ok());
             assert!(valid_mac(&address).is_err());
         }

@@ -97,4 +97,4 @@ Restart the applet afterward. This leaves the Relay service and Settings install
 The default bundle now exports only the patched applet and its compatible
 transition package. The unchanged editor can remain at the supported Ubuntu
 1.36 baseline; it no longer needs a custom matching .deb. Use `[version] --all`
-to export it too. See [the dependency review](../../docs/dependency-review.md).
+to export it too. See [packaging support and dependency limits](../../docs/packaging-support.md).

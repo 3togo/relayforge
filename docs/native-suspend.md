@@ -83,8 +83,14 @@ Pure policy tests advance a supplied monotonic observation time.
 The implementation follows logind's [D-Bus interface](https://www.freedesktop.org/software/systemd/man/latest/org.freedesktop.login1.html)
 and [delay-inhibitor contract](https://github.com/systemd/systemd/blob/main/docs/INHIBITOR_LOCKS.md).
 No live suspend, installed-service activation or physical hotspot is required by
-these tests. Real sleep timing, drivers, DHCP/DNS/NAT and distribution authorization
-remain hardware/deployment gates; simulated results do not certify them.
+these tests. A separate dated
+[installed-system and physical qualification](evidence/qualification/qualification-9526f6d-20261107.md)
+recorded a real suspend and manual create_ap restart on one dedicated-adapter
+configuration; it does not qualify every driver, automatic restart, AP+STA or
+distribution. Maintained reproduction commands are in the
+[validation runbooks](validation/README.md), and the original offline results are
+in the [suspend evidence](evidence/offline/native-suspend-validation.md).
 
-The [race audit](native-suspend-audit.md) records cancellation, stale-observation,
-inhibitor-handshake and late-configuration fixes and their regression coverage.
+The [race audit](evidence/offline/native-suspend-audit.md) records cancellation,
+stale-observation, inhibitor-handshake and late-configuration fixes and their
+regression coverage.

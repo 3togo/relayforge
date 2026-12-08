@@ -154,8 +154,12 @@ mod tests {
     use super::*;
     #[test]
     fn instance_directory_accepts_only_the_owned_layout() {
-        assert!(instance_directory(Path::new("create_ap.wlp2s0.conf.Ab123456")));
-        assert!(instance_directory(Path::new("create_ap.wlan0:1.conf.00000000")));
+        assert!(instance_directory(Path::new(
+            "create_ap.wlp2s0.conf.Ab123456"
+        )));
+        assert!(instance_directory(Path::new(
+            "create_ap.wlan0:1.conf.00000000"
+        )));
         for directory in [
             "create_ap.wlp2s0.conf.Ab12345",
             "create_ap.wlp2s0.conf.Ab1234567",

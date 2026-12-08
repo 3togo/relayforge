@@ -5,7 +5,7 @@ It combines the existing durable payload transaction with service maintenance,
 systemd activation exclusion, bounded shutdown, reload and verified startup.
 The existing desktop D-Bus interface, policies and controls are unchanged.
 
-This first implementation supports an empty installation or an already managed,
+This implementation supports an empty installation or an already managed,
 complete native installation of the same backend. Sharing must be idle. It never
 calls hotspot Start, reconnects the upstream, resumes prior sharing, changes
 enablement, installs packages or adopts an unmanaged predecessor. A running
@@ -16,7 +16,7 @@ The implementation has been tested with private-bus service-manager fixtures and
 real Rust demo processes. Privileged host installation, real systemd/D-Bus
 integration and physical handover remain release gates; no active host was changed
 to establish these results.
-The [validation report](native-live-deployment-validation.md) records the exact
+The [validation report](evidence/offline/native-live-deployment-validation.md) records the exact
 candidate, checks, artifact hashes and retained gates.
 
 ## Explicit commands

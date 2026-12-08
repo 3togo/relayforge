@@ -1,7 +1,7 @@
 # Native regulatory and firewall policy
 
-Task 17 follows an administrator-owned policy: RelayForge observes existing
-settings and refuses incompatible startup. It does not provision global radio,
+RelayForge follows an administrator-owned policy: it observes existing settings
+and refuses incompatible startup. It does not provision global radio,
 kernel-module or firewall-manager settings during hotspot activation.
 
 ## Country is a requirement, not an override
@@ -88,4 +88,4 @@ until an explicit ownership/restoration contract and isolated system tests exist
 Private fixtures cover policy changes, insertion boundaries and recovery without
 touching real radios, modules or firewall services. They do not qualify real
 firewalld distributions, drivers or traffic. Exact evidence is recorded in
-`native-regulatory-firewall-validation.md`.
+[the regulatory/firewall report](evidence/offline/native-regulatory-firewall-validation.md).

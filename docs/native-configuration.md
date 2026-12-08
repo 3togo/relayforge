@@ -1,107 +1,153 @@
-# Native configuration and interface inventory
+# Native configuration, storage and migration
 
-Rust now owns GetConfig, SetConfig and GetInterfaces. Their D-Bus signatures,
-JSON shapes are unchanged. Polkit still authorizes every protected call, but the
-shipped action now grants the active local session without prompting (see
-[packaging/io.github.erhanzeyrek.WifiHotspot.policy](../packaging/io.github.erhanzeyrek.WifiHotspot.policy));
-the pinned upstream file asks for an administrator password on every call. All 48 reused desktop/backend
-source files remain byte-for-byte identical to the original pinned snapshot.
+Rust owns `GetConfig`, `SetConfig`, `GetInterfaces` and `GetCapabilities` in every
+service mode. The D-Bus signatures and JSON shapes remain compatible with Wi-Fi
+Relay. Configuration reads require the `.manage` Polkit action: the shipped
+policy asks an active local administrator for authentication and may retain that
+authorization briefly. `Start` and `Stop` use the separate `.control` action;
+status, client, interface and capability calls are unprotected. See
+[architecture](architecture.md) and the
+[Polkit policy](../packaging/io.github.erhanzeyrek.WifiHotspot.policy).
 
-## Native responsibilities
+The desktop programs are maintained RelayForge clients. The pinned vendor tree
+is retained for compatibility behavior and differential tests; it is not a claim
+that current desktop files are byte-for-byte upstream copies.
 
-- Complete defaults and field/cross-field validation, including USE_PSK with
-  a 64-digit PSK, UTF-8 SSID byte limits, IPv4 gateway/DNS restrictions and legacy
-  key names. Partial updates merge into current settings and retain credentials
-  and options absent from the desktop editor.
-- Literal KEY=value files, split on the first equals sign, preserving password
-  whitespace, quotes, hashes and shell punctuation without shell evaluation.
-  Duplicate legacy assignments retain their last value. D-Bus JSON patches
-  reject duplicate keys, including escaped spellings.
-- Atomic credential storage using a retained directory descriptor, exclusive
-  random temporary files, file fsync, renameat2 and directory fsync. Reads reject
-  symlinks, hardlinks, FIFOs, wrong ownership, modes other than 0600, oversized
-  data and invalid UTF-8. Read/save metadata checks detect external changes during
-  I/O and between preparing and committing a replacement. Errors contain no
-  credential values. A post-rename directory-sync failure is reported explicitly;
-  the caller must reload because replacement may already have occurred.
-- Secure initialization of an absent file with 128 bits of OS random data,
-  represented by 32 hexadecimal characters. RENAME_NOREPLACE preserves any
-  existing path, including symlinks. Initialization never prints the password
-  and never rotates an existing password. It keeps the historical `wlan0`
-  default unless `--detect-interface` is passed, which adopts the pinned
-  installer's rule: use an adapter only when exactly one Wi-Fi device exists and
-  none was named explicitly. Image assembly therefore cannot capture the build
-  host's adapters by accident.
-- Linux interface discovery using sysfs, without iw/ip subprocesses. Lists are
-  sorted, loopback is omitted and wireless/phy80211 markers identify Wi-Fi.
-  Empty inventories produce empty lists instead of fictitious adapter names.
+## Configuration model
 
-The pure schema retains historical defaults for compatibility comparisons.
-Production disk configuration must explicitly contain PASSPHRASE: an empty or
-partially edited file cannot silently select the historical factory password.
-Every Start revalidates native configuration before invoking the retained backend
-and checks that a concurrent Stop has not superseded that request.
+The core schema supplies defaults and validates the complete merged map,
+including legacy key names and cross-field rules. Important constraints include
+`USE_PSK=1` with a 64-digit hexadecimal PSK, UTF-8 SSID byte limits, IPv4 gateway
+and DNS restrictions, backend-specific settings and interface-name validation.
+A partial `SetConfig` patch merges with the current file, preserving credentials
+and options omitted by the editor.
 
-## Ordering and remaining Python boundary
+Production files must explicitly contain `PASSPHRASE`. Missing credentials are
+an error; the service never falls back to the historical factory password. Every
+Start reloads and revalidates the file before backend dispatch and verifies that
+a concurrent Stop has not superseded the request.
 
-Configuration changes and Start/band changes are serialized in Rust. Stop has
-reserved request capacity, bypasses the startup queue and shares its read lock
-with Start. Configuration commits use an exclusive lock, preventing a backend
-selection change during Stop. Backend selection additionally requires a fresh
-legacy ownership/status check; an initial or stale inactive snapshot is
-insufficient. Ordinary edits remain allowed while sharing is active and apply
-through the existing backend's next-read behavior.
+### Literal file format
 
-The Python pipe adapter rejects configuration and interface-enumeration requests.
-Its internal GetStatus request now inspects live backend state in the original
-serialized operation queue. The service still uses Python for capabilities,
-activation/deactivation, client observation, ownership recovery, suspend and
-resume behavior. Those networking paths read the same atomically replaced file
-and retain their own validation. No Python configuration-write method is exposed
-through RelayForge's worker protocol.
+Configuration is literal `KEY=value` text. Parsing splits only on the first
+equals sign and preserves password whitespace, quotes, hashes and shell
+punctuation without shell evaluation. Duplicate legacy assignments retain their
+last value. D-Bus JSON patches reject duplicate keys, including escaped
+spellings.
 
-The old installer helper that rotates an exact factory template is intentionally
-not ported: creating a file can never observe a previously customized one, and
-system mode always requires an explicit PASSPHRASE. The package-upgrade repair is
-ported as an explicit command rather than an implicit hook:
+### Secure storage
+
+The service opens the parent directory without following symlinks and retains
+its descriptor. Reads require an absolute path, a service-owned directory that
+is not group/world writable, and a single-link regular file owned by the service
+user with mode `0600`. Symlinks, hardlinks, FIFOs, wrong ownership, insecure
+modes, data over 64 KiB and invalid UTF-8 are rejected.
+
+Writes create an exclusive random temporary file in the same directory, set
+mode `0600`, write and fsync it, compare source metadata with the originally read
+stamp, atomically replace the target and fsync the directory. A stale external
+edit prevents replacement. Errors do not include credential values. If the
+directory sync fails after rename, the error explicitly says the replacement
+may already have happened and the caller must reload.
+
+## Initialization
+
+Create a new private configuration as the service user:
 
 ```text
-relayforge-service --repair-config-interface PATH [--wifi-interface NAME]
+relayforge-service --init-config /absolute/path/wifi-hotspot.conf \
+  --ssid "My hotspot" --backend create_ap --wifi-interface wlp2s0
 ```
 
-It refuses to act when `wlan0` still exists, when the file fails the same
-ownership/single-link/0600 checks as every other read, or when several Wi-Fi
-adapters exist and none was named. It replaces only the first occurrence of
-`WIFI_IFACE=INTERNET_IFACE=wlan0` (the historical corrupted assignment),
-`WIFI_IFACE=wlan0` and `INTERNET_IFACE=wlan0`, and rewrites the file atomically
-with the original owner and group. Comments, ordering, quoting, CRLF endings and
-every other assignment stay byte-for-byte identical, so a failed or repeated run
-cannot lose credentials. `--test-repair-config-interface NET_ROOT` and
-`--test-init-config NET_ROOT` point the inventory at a fixture directory for
-tests; production mode always reads `/sys/class/net`.
+The command accepts `--backend create_ap|networkmanager`, `--wifi-interface NAME`
+or `--detect-interface`. Without explicit detection it retains the historical
+`wlan0` default, preventing image assembly from capturing the build host's
+adapters. Automatic detection adopts an adapter only when exactly one Wi-Fi
+device exists. Initialization generates 128 bits of OS randomness represented as
+32 hexadecimal characters and never prints the password. An existing path is
+left unchanged, including its backend selection.
 
-System mode still needs a prepared, root-owned installation and policy files; no
-installer or live network changes are part of this migration.
+A missing packaged configuration produces a specific service error and exit
+status 17; the packaged unit does not restart that condition. Initialize the file
+before expecting D-Bus activation to succeed.
+
+## Offline migration and repair
+
+Package scripts do not rotate credentials or rewrite customized configuration.
+Use explicit offline commands instead.
+
+### Exact factory-template migration
+
+```text
+relayforge-service --migrate-config /absolute/protected-copy.conf --dry-run
+relayforge-service --migrate-config /absolute/protected-copy.conf \
+  --wifi-interface wlp2s0
+relayforge-service --migrate-config /absolute/protected-copy.conf \
+  --detect-interface --dry-run
+```
+
+`--migrate-config` rotates the password only when the entire file matches the
+pinned `compat/factory.conf` template from Wi-Fi Relay `12f9f78`. Any customized
+SSID, comment, credential, option or line ending makes rotation ineligible.
+Interface repair is optional and validates the replacement against read-only
+sysfs inventory; it refuses to act while `wlan0` exists and requires an
+unambiguous adapter when detection is requested.
+
+The command operates on a protected offline copy. Applying writes to the live
+`/etc/wifi-hotspot.conf` are refused; a live dry-run remains read-only. Output
+contains only action flags and never a password. A repeated successful migration
+is a no-op. See [legacy configuration migration](legacy-config-migration.md).
+
+### Obsolete `wlan0` repair
+
+```text
+relayforge-service --repair-config-interface /absolute/path/wifi-hotspot.conf \
+  [--wifi-interface NAME]
+```
+
+This command replaces only the first obsolete `WIFI_IFACE=INTERNET_IFACE=wlan0`,
+`WIFI_IFACE=wlan0` or `INTERNET_IFACE=wlan0` assignment. It refuses when `wlan0`
+still exists, the file fails normal ownership/link/mode checks, or detection is
+ambiguous. Comments, ordering, quoting, CRLF endings and every other assignment
+remain byte-for-byte unchanged. The result is validated and written atomically
+with the original owner and group.
+
+## Interface inventory and capabilities
+
+Interface discovery reads `/sys/class/net` directly; it does not invoke `iw` or
+`ip`. Results are sorted, omit loopback and identify Wi-Fi through wireless and
+`phy80211` markers. An empty inventory returns empty lists rather than invented
+adapter names.
+
+`GetCapabilities` combines current configuration, native radio inspection and
+backend-specific preflight. It reports startup blockers, native security policy,
+regulatory/firewall boundaries and whether experimental upstream band switching
+or existing-bridge use has been enabled. Capability output describes policy and
+readiness observations, not proof of driver or traffic success.
+
+## Ordering and Python boundary
+
+Configuration commits serialize with Start and band changes. Start and Stop
+hold a shared configuration gate, while `SetConfig` takes it exclusively; Stop
+also has reserved request capacity and can cancel queued or running startup.
+Changing `BACKEND` requires confirmed idle sharing and must match the fixed
+service mode. Ordinary edits while sharing is active remain allowed and apply
+through the backend's next-read behavior.
+
+In compatibility mode, `compat/worker.py` still performs activation,
+deactivation, client observation, ownership recovery and suspend/resume through
+the pinned Python/GLib engine. Rust rejects configuration, interface-enumeration
+and capability requests at the worker boundary. Native NetworkManager and native
+create_ap modes do not construct the worker at all.
 
 ## Verification
 
-Automated checks cover native storage failures, credential-preserving saves,
-stale external edits, merged PSK validation, persistence across service restarts,
-the original desktop decoder/client and exact ten-method/three-signal API,
-concurrent configuration editing and startup cancellation, denied authorization,
-and removal of the old worker requests. `tests/test_config_init.py` covers fresh
-initialization with and without interface detection, and the repair matrix:
-obsolete defaults, the historical corrupted assignment, ambiguous or present
-hardware, CRLF/comment preservation, symlinks, group-writable files and invalid
-interface names. Differential tests compare full-schema
-acceptance and normalized values against the unchanged Python reference, and
-compare printability for all 1,114,112 Unicode code points. The Rust example
-config_oracle exists solely for these tests and is not a production service
-command. To build it, use cargo build --workspace --all-targets --locked.
-
-Detailed source revision, environment, executed checks and limits are recorded
-in [the validation update](native-configuration-validation.md). Existing physical Wi-Fi Relay evidence
-does not certify this Rust implementation.
+Maintained reproduction commands are in the [offline validation runbook](validation/offline.md).
+Dated storage, initialization, repair, migration, schema and Unicode results are
+preserved in the
+[configuration evidence](evidence/offline/native-configuration-validation.md).
+Those results apply to the recorded source revision and do not replace live
+backend, driver or authorization qualification.
 
 ## References
 

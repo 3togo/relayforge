@@ -65,7 +65,7 @@ No unit was loaded or activated, and no staged files were installed.
 Rust now owns the native create_ap NAT/DNS/DHCP rule plan, execution, removal and
 absence checks. This does not complete the whole Bash replacement: interface
 transactions, forwarding sysctl backup/restore, daemon configuration/launch and
-optional module loading remain in the adapter. See [the firewall guide](native-firewall.md).
+optional module loading remain in the adapter. See [the firewall guide](../../native-create-ap-runtime.md).
 
 The fixtures do not establish real iptables/kernel behavior, distribution firewall
 compatibility, driver behavior, DHCP/DNS/NAT connectivity, installation, rollback

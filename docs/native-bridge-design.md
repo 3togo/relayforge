@@ -1,113 +1,87 @@
-# Native bridge implementation contract
+# Existing-bridge sharing contract
 
-This records task 13's contract. The first implementation now supports the
-existing-bridge case behind the explicit `--allow-existing-bridge` native
-create_ap service opt-in; packaged units omit it. Recovery tests use simulated
-interfaces only. Real bridge, route, address, service and firewall settings on
-the development hosts remain untouched.
+Native create_ap can attach an owned virtual AP child to an existing
+administrator-managed Linux bridge. The feature is experimental and requires
+`--allow-existing-bridge`; packaged units omit the flag. It does not create a
+bridge, migrate an upstream or take ownership of the administrator's bridge.
 
-## First supported case
+## Supported case
 
-Reuse an existing administrator-managed Linux bridge and attach only a newly
-owned virtual AP child. The selected `INTERNET_IFACE` must already be that bridge.
-Require `NO_VIRT=0`, a permitted radio plan, no country/parent-MAC overrides, an
-idle service and a separate explicit administrator bridge opt-in. Neither an
-interface name nor a configured `BRIDGE_IFACE` string establishes ownership.
+`INTERNET_IFACE` must already name an active independent Linux bridge. The
+selected Wi-Fi parent must be separate, `NO_VIRT` must be `0`, and the radio plan
+must permit an owned virtual AP. The bridge must have an administrator-assigned
+MAC (`addr_assign_type=3`); automatic bridge MAC selection is refused because
+port changes can recalculate bridge identity.
 
-Before mutation, capture and validate the boot/network-namespace identity,
-bridge ifindex/MAC and link kind, parent PHY/device identity, owned child token,
-ifindex/MAC and its original absence of a master. Reject renamed/replaced links,
-foreign children, an AP already attached to a master, a non-bridge upstream and
-ambiguous provider observations. The bridge remains administrator-owned.
+Preflight captures boot and network-namespace identity, bridge ifindex/MAC/link
+kind, parent PHY/device identity and the owned child token. It rejects renamed or
+replaced links, foreign children, an AP already attached to a master, a
+non-bridge upstream and ambiguous observations. An interface name or configured
+`BRIDGE_IFACE` string alone never establishes ownership.
 
-No upstream unmanagement, address/route movement, STP/forward-delay adjustment,
-bridge creation/deletion, sysctl/module operations or firewall policy rewrite is
-part of this case. New bridge creation and migration of an existing upstream are
-a separate later transaction with their own opt-in and complete restore model.
+No upstream unmanagement, address/route movement, STP/forward-delay change,
+bridge creation/deletion, sysctl/module operation, VLAN/netfilter change or
+firewall-policy rewrite is part of this mode. RelayForge acquires no local DHCP,
+DNS, NAT or forwarding lease. The administrator remains responsible for bridge
+connectivity, addressing and any DHCP service.
 
-## Changes required in the current runtime
+## Attachment states
 
-| Boundary | Required change before bridge enablement |
-| --- | --- |
-| `relayforge-core/src/radio.rs` native preflight | Introduce a distinct validated existing-bridge plan; do not simply remove the current refusal |
-| `ap_runtime/instance_runtime.rs` | Freeze the exact bridge plan in the instance before creating any interface; no NAT/subnet acquisition |
-| `ap_runtime/network.rs` | Extend simulated and real observations with link kind/master; add versioned bridge-attachment intent and identity checks |
-| `ap_runtime/daemons.rs` frozen/render/manifest paths | Accept only a frozen validated bridge plan, render hostapd `bridge=...`, and suppress dnsmasq/address/NAT/forwarding acquisition |
-| daemon exec/readiness | Persist attachment intent before hostapd can attach its AP child; verify resulting bridge membership and AP readiness |
-| teardown and retirement | Stop the owned daemon, verify/detach only the owned child as needed, and remove only that child; preserve the administrator bridge and all upstream state |
-| backend/service/capabilities | Keep the default refusal; expose opt-in status and specific readiness/recovery errors; preserve the existing desktop D-Bus methods/signals |
-
-Hostapd may attach the AP during startup. Its launch is therefore a mutation
-boundary even if RelayForge does not issue a separate link-master command.
-The journal must precede the launch, and recovery cannot rely only on the daemon
-PID or a successful process exit. Existing NAT/no-sharing behavior must retain
-its current frozen-schema and ownership checks.
-
-## Attachment and cleanup states
+[`ap_runtime/network/bridge.rs`](../crates/relayforge-service/src/ap_runtime/network/bridge.rs)
+owns the plan and versioned attachment journal.
 
 1. **Prepared:** bridge/parent identities and child-creation intent are durable;
    no membership change is authorized for a foreign or already-mastered child.
-2. **Child owned:** retain the exact created child's identity and original master
-   absence before launching hostapd with the frozen bridge configuration.
-3. **Attach requested:** persist before daemon exec; a lost reply/crash requires
-   kernel membership observation, not an assumption that nothing happened.
-4. **Attached:** require the recorded child and bridge identities and membership;
-   only then report a ready hotspot. No local DHCP/NAT service is acquired.
-5. **Detach requested:** persist before stopping a daemon that may change bridge
-   membership. Re-observe after daemon exit; only the owned child's membership
-   may be changed.
-6. **Clean:** prove the owned daemon/child are absent and that no acquired lease
-   or attachment remains before discarding recovery evidence.
+2. **Child owned:** the created child's identity and original absence of a master
+   are recorded before attachment.
+3. **Attach requested:** write-ahead authorization is durable before changing
+   membership or launching hostapd. A lost reply or crash requires kernel
+   observation, not an assumption that nothing happened.
+4. **Attached:** the recorded child, bridge and membership must match before AP
+   readiness is reported. Hostapd names the same frozen bridge.
+5. **Detach requested:** intent is durable before stopping a daemon that may
+   change membership. Cleanup re-observes after exit and changes only the owned
+   child's membership.
+6. **Clean:** the owned daemon and child must be absent and no attachment or
+   acquired lease may remain before evidence is discarded.
 
-An external master change, link replacement, unknown daemon launch or failed
-membership observation retains evidence. Do not flush routes, delete a bridge,
-detach unrelated ports or reinterpret a name match as ownership. Recovery must
-handle both hostapd detaching automatically and the child still being attached.
+The final daemon exec gate, readiness and monitoring recheck attachment. Recovery
+still runs if the service opt-in is removed, and active settings edits cannot
+redirect cleanup away from its frozen plan.
 
-## Offline acceptance before implementation closure
+## Failure semantics
 
-- Existing-bridge success records no address, route, NAT, forwarding, DHCP,
-  bridge-create/delete or parent-managed-state mutation.
-- Reject non-bridge/replaced/renamed upstreams, foreign/mastered children,
-  NO_VIRT, incompatible radio plans and unsupported configuration before launch.
-- Inject failure/crash before and after each journal, child-creation, daemon-exec,
-  attach, readiness, stop, detach and delete boundary; repeat cleanup safely.
-- Preserve evidence on foreign master/bridge/child changes and malformed or
-  incomplete link observations; never affect an unowned bridge or port.
-- Cover cancellation, Stop/sleep, process replacement, pending-recovery startup,
-  provider replacement, concurrent settings changes and service-mode switching.
-- Rerun NAT/no-sharing, daemon rendering, leases, firewall and retirement suites.
+An external master change, link replacement, unknown daemon launch, changed
+namespace/provider ownership or failed membership observation retains evidence.
+Cleanup never flushes routes, deletes a bridge, detaches unrelated ports or treats
+a name match as ownership. It handles both hostapd detaching during owned shutdown
+and a child that remains attached.
 
-After offline acceptance, use an isolated network namespace/system environment
-with a dedicated adapter and administrator bridge for traffic and recovery
-checks. The developer's active Wi-Fi connection is not an acceptable fixture.
-The existing-bridge implementation and offline fault tests are recorded in
-`native-bridge-validation.md`. Traffic and hardware qualification remain open.
+An unexplained detach observed before durable Stop retains evidence. A
+spontaneous hostapd exit that already removed membership may therefore require
+inspection rather than a guessed successful cleanup. Repeated cleanup after a
+confirmed owned stop is idempotent; a reappeared child is refused.
 
-## Implementation notes
+Names and identities are rechecked, but these checks do not provide atomic
+exclusion against another administrator. New bridge creation and upstream
+migration remain unsupported until they have a separate opt-in and complete
+restore model.
 
-`ap_runtime/network/bridge.rs` now owns the bridge plan and attachment journal.
-It binds boot/network-namespace, bridge and parent/PHY identities, then records
-the created child's identity and an explicit attach authorization before the
-membership command. Setup attaches the owned child before hostapd launch; the
-hostapd configuration names the same bridge. The final daemon exec gate,
-readiness and monitoring all recheck the attachment. Cleanup records intent
-before stopping hostapd, accepts a detach completed by that owned stop, and
-detaches/deletes only the recorded child.
+## Validation boundary
 
-An unexplained detach observed before Stop, an attachment without write-ahead
-authorization, foreign master/address changes, replaced links, changed namespace
-or provider ownership retain evidence. A spontaneous hostapd exit that already
-removed membership before a durable stop intent may therefore need inspection;
-cleanup does not guess whether another actor caused that change.
+Offline tests cover durable phases, child creation, lost command replies, daemon
+exec failure, Stop before readiness, sleep/resume, supervisor death, provider and
+link replacement, foreign children, corrupt journals and NAT/no-sharing
+regressions. They use simulated kernel state and disposable daemons.
 
-The bridge must already have an administrator-assigned MAC (`addr_assign_type=3`);
-the preflight and recovery guard refuse automatic MAC selection. This avoids
-the kernel recalculating bridge identity when ports change, as implemented in
-[Linux bridge ID selection](https://raw.githubusercontent.com/torvalds/linux/master/net/bridge/br_stp_if.c).
-No bridge MAC, STP,
-forward-delay, VLAN, netfilter or upstream managed-state policy is changed.
-The command boundary uses the documented child `master`/`nomaster` operations
-from [ip-link](https://man7.org/linux/man-pages/man8/ip-link.8.html).
-Names and identities are rechecked, but kernel/provider races and actual driver
-behavior still require isolated system/hardware qualification.
+Real hostapd traffic, administrator-supplied DHCP, VLAN/STP behavior, driver
+support and kernel/provider races still require an isolated system and dedicated
+radio. See the [offline runbook](validation/offline.md) and dated
+[bridge evidence](evidence/offline/native-bridge-validation.md).
+
+## References
+
+- [Linux bridge ID selection](https://raw.githubusercontent.com/torvalds/linux/master/net/bridge/br_stp_if.c)
+- [`ip-link` child master operations](https://man7.org/linux/man-pages/man8/ip-link.8.html)
+- [Native feature policy](native-feature-policy.md)
+- [create_ap runtime](native-create-ap-runtime.md)
