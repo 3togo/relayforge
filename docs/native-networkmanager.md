@@ -57,10 +57,12 @@ PHY, MAC and index. NetworkManager-owned children are left to NetworkManager.
 Cleanup verifies both resources are absent before clearing the journal.
 Uncertain cleanup returns failure and retains evidence.
 
-Monitoring verifies the upstream, active connection and AP channel, then reports
+Monitoring verifies the active connection and AP channel, then reports
 authorized station MACs with observed IPv4 neighbors. Hostnames remain empty.
-An upstream change or sharing disconnect triggers owned cleanup, not automatic
-reconnection or reactivation. SIGTERM requests cleanup. After process death, the
+For a single-radio hotspot, an upstream change also triggers owned cleanup.
+For a dedicated hotspot, upstream loss or roaming leaves the hotspot active.
+A sharing disconnect triggers owned cleanup without automatic reconnection
+or reactivation. SIGTERM requests cleanup. After process death, the
 next service startup recovers the journal before exposing desktop methods. A
 stale compatibility ownership record blocks native startup rather than being
 adopted or removed.

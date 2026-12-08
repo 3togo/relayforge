@@ -61,10 +61,12 @@ INTERNET_IFACE=<connected Wi-Fi Internet adapter>
 This explicit option preserves the previous behavior of existing configurations,
 where `INTERNET_IFACE` alone did not select NetworkManager's upstream radio. The
 dedicated hotspot uses the physical hotspot interface and does not require a
-virtual AP interface or AP+STA concurrency. Radio permissions, AP channels,
-device identities and upstream association are rechecked during Start and
-monitoring. Shared IPv4 continues to follow the host's default routing, including
-existing VPN policy.
+virtual AP interface or AP+STA concurrency. Start checks radio permissions, AP
+channels, device identities and upstream association. Monitoring continues to
+verify the hotspot connection, radio permissions, channel and device identity.
+The hotspot stays active if the Internet adapter disconnects or roams. Shared
+IPv4 follows the host's default routing, including existing VPN policy, when
+connectivity returns.
 
 Existing band, channel, SSID and password settings are preserved. Stop and
 recovery delete only the marked hotspot profile and preserve both physical
